@@ -131,7 +131,7 @@ async function validateAddressSpin(accountAddress, prizeIndex) {
     publicClient.getBlock({ blockTag: 'latest' }),
   ])
   if (paused) throw new Error('The reward vault is paused.')
-  if (balance < minimumHold) throw new Error('This address does not meet the $REEL holding requirement.')
+  if (balance < minimumHold) throw new Error('This address does not meet the $WHEEL holding requirement.')
   if (pending) throw new Error('A spin for this address is already being resolved.')
   const cooldown = await publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'COOLDOWN' })
   if (block.timestamp < lastSpinAt + cooldown) throw new Error('This address is still in its 10-minute cooldown.')
