@@ -115,4 +115,11 @@ export const giftVaultAbi = [
     inputs: [],
     outputs: [],
   },
+  {
+    type: 'function',
+    name: 'claimFor',
+    stateMutability: 'nonpayable',
+    inputs: [{ name: 'account', type: 'address' }],
+    outputs: [],
+  },
 ] as const

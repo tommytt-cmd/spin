@@ -175,3 +175,23 @@ main{overflow:hidden}
 .claim-address span{margin-left:4px;color:#778574}
 .claims-message{padding:22px 20px;margin:0;color:#899387;font-size:10px}
 @media(max-width:640px){.claims-section{margin-bottom:56px}.claims-heading{align-items:flex-start}.claims-caption{flex-direction:column;gap:7px;padding:14px}.claims-table th,.claims-table td{padding:13px 14px}.claims-message{padding:18px 14px}}
+
+.rewards-explainer{padding:23px 25px;margin-bottom:30px}
+.rewards-intro{max-width:790px;margin:0;color:#c0c9bd;font-size:12px;line-height:1.8}
+.reward-facts{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
+.reward-facts>div{min-width:0}
+.reward-facts strong{font:9px var(--mono);color:#9be778}
+.reward-facts strong span{margin-left:6px;color:#d7e2d3;font:500 13px var(--display)}
+.reward-facts p,.steps-intro>p:last-child{margin:9px 0 0;color:#818b80;font-size:10px;line-height:1.7}
+.steps-intro{display:flex;align-items:baseline;gap:15px;margin:0 0 15px}
+.steps-intro .section-kicker{margin:0}
+.steps-intro>p:last-child{margin:0}
+@media(max-width:640px){.rewards-explainer{padding:19px;margin-bottom:24px}.reward-facts{grid-template-columns:1fr;gap:14px;margin-top:16px;padding-top:15px}.reward-facts p{margin-top:5px}.steps-intro{display:block}.steps-intro>p:last-child{margin-top:7px}}
+.address-input-label{display:block;margin:20px 0 8px;color:#818a80;font:8px var(--mono);letter-spacing:.08em}
+.eligible-address-input{display:block;width:100%;padding:13px 14px;border:1px solid #d5ead224;border-radius:6px;outline:none;background:#080a09;color:#dfe9db;font:11px var(--mono);transition:border-color .2s,box-shadow .2s}
+.eligible-address-input::placeholder{color:#596258}
+.eligible-address-input:focus{border-color:#9ee77788;box-shadow:0 0 0 3px #9ee77712}
+.address-actions{display:flex;align-items:center;gap:12px;margin-top:12px}
+.address-actions .connect-button{margin:0;flex:1}
+.address-clear{border:0;background:transparent;color:#839080;font:8px var(--mono);cursor:pointer}
+.address-clear:hover{color:#dce7d7}

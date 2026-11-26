@@ -8,7 +8,6 @@ import {
   isAddress,
   parseAbi,
   parseEventLogs,
-  recoverTypedDataAddress,
 } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 
@@ -23,32 +22,42 @@ const chain = defineChain({
 
 const rpcUrl = process.env.ORACLE_RPC_URL ?? 'https://rpc.elysium.kinetiq.xyz'
 const privateKey = process.env.ORACLE_PRIVATE_KEY
+const giftTokenAddress = process.env.GIFT_TOKEN_ADDRESS
 const vaultAddress = process.env.GIFT_VAULT_ADDRESS
 const adapterAddress = process.env.RANDOMNESS_ADAPTER_ADDRESS
 const allowedOrigin = process.env.ORACLE_ALLOWED_ORIGIN ?? 'http://localhost:5173'
 const port = Number(process.env.PORT ?? process.env.ORACLE_PORT ?? 8787)
 
-if (!privateKey || !vaultAddress || !adapterAddress) {
-  throw new Error('Set ORACLE_PRIVATE_KEY, GIFT_VAULT_ADDRESS, and RANDOMNESS_ADAPTER_ADDRESS.')
+if (!privateKey || !giftTokenAddress || !vaultAddress || !adapterAddress) {
+  throw new Error('Set ORACLE_PRIVATE_KEY, GIFT_TOKEN_ADDRESS, GIFT_VAULT_ADDRESS, and RANDOMNESS_ADAPTER_ADDRESS.')
 }
-if (!isAddress(vaultAddress) || !isAddress(adapterAddress)) {
-  throw new Error('GIFT_VAULT_ADDRESS and RANDOMNESS_ADAPTER_ADDRESS must be valid addresses.')
+if (![giftTokenAddress, vaultAddress, adapterAddress].every(isAddress)) {
+  throw new Error('GIFT_TOKEN_ADDRESS, GIFT_VAULT_ADDRESS, and RANDOMNESS_ADAPTER_ADDRESS must be valid addresses.')
 }
 
 const account = privateKeyToAccount(privateKey)
 const publicClient = createPublicClient({ chain, transport: http(rpcUrl) })
 const walletClient = createWalletClient({ account, chain, transport: http(rpcUrl) })
 const configuredVault = getAddress(vaultAddress)
+const configuredToken = getAddress(giftTokenAddress)
 const configuredAdapter = getAddress(adapterAddress)
 
 const vaultAbi = parseAbi([
   'event SpinRequested(address indexed account, uint256 indexed requestId)',
+  'function availablePoolBalance() view returns (uint256)',
+  'function claimable(address account) view returns (uint256)',
+  'function claimFor(address account)',
+  'function hasPendingSpin(address account) view returns (bool)',
   'function lastSpinAt(address account) view returns (uint256)',
+  'function maxPrizeAmount() view returns (uint256)',
+  'function minimumHold() view returns (uint256)',
+  'function paused() view returns (bool)',
   'function requesterById(uint256 requestId) view returns (address)',
   'function requestedPrizeIndex(uint256 requestId) view returns (uint8)',
   'function prizeAmounts(uint256 index) view returns (uint256)',
-  'function spinFor(address account, uint8 prizeIndex) returns (uint256 requestId)',
+  'function COOLDOWN() view returns (uint256)',
 ])
+const tokenAbi = parseAbi(['function balanceOf(address account) view returns (uint256)'])
 const adapterAbi = parseAbi([
   'function requestSpinFor(address account, uint8 prizeIndex) returns (uint256 requestId)',
   'function fulfill(uint256 requestId, address winner, uint256 prizeIndex, uint256 prizeAmount)',
@@ -63,43 +72,72 @@ function sendJson(response, status, payload) {
   response.end(JSON.stringify(payload))
 }
 
-const authTypes = {
-  SpinAuthorization: [
-    { name: 'wallet', type: 'address' },
-    { name: 'prizeIndex', type: 'uint8' },
-    { name: 'lastSpinAt', type: 'uint256' },
-    { name: 'deadline', type: 'uint256' },
-  ],
-}
-
-const authDomain = {
-  name: 'GiftRewardVault',
-  version: '1',
-  chainId,
-  verifyingContract: configuredVault,
-}
-
 async function resolvePending({ requestId, winner, prizeIndex }) {
   const id = BigInt(requestId)
   const accountAddress = getAddress(winner)
-  const [pendingWinner, requestedIndex, prizeAmount] = await Promise.all([
-    publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'requesterById', args: [id] }),
-    publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'requestedPrizeIndex', args: [id] }),
-    publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'prizeAmounts', args: [BigInt(prizeIndex)] }),
-  ])
-  if (pendingWinner.toLowerCase() !== accountAddress.toLowerCase()) throw new Error('This wallet does not own that pending spin.')
-  // viem decodes uint8 as a JS number, unlike uint256 values which decode as bigint.
-  if (requestedIndex !== prizeIndex) throw new Error('Prize index does not match the authorized wheel result.')
+  const pendingWinner = await publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'requesterById', args: [id] })
+  let fulfillmentHash
+  let prizeAmount = 0n
+  if (pendingWinner.toLowerCase() === accountAddress.toLowerCase()) {
+    const [requestedIndex, configuredPrize] = await Promise.all([
+      publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'requestedPrizeIndex', args: [id] }),
+      publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'prizeAmounts', args: [BigInt(prizeIndex)] }),
+    ])
+    if (requestedIndex !== prizeIndex) throw new Error('Prize index does not match the pending spin.')
+    prizeAmount = configuredPrize
+    fulfillmentHash = await walletClient.writeContract({
+      address: configuredAdapter,
+      abi: adapterAbi,
+      functionName: 'fulfill',
+      args: [id, accountAddress, BigInt(prizeIndex), prizeAmount],
+    })
+    const receipt = await publicClient.waitForTransactionReceipt({ hash: fulfillmentHash })
+    if (receipt.status !== 'success') throw new Error('Oracle fulfillment transaction reverted.')
+  } else if (pendingWinner !== '0x0000000000000000000000000000000000000000') {
+    throw new Error('This address does not own the pending spin.')
+  }
 
-  const hash = await walletClient.writeContract({
-    address: configuredAdapter,
-    abi: adapterAbi,
-    functionName: 'fulfill',
-    args: [id, accountAddress, BigInt(prizeIndex), prizeAmount],
-  })
-  const receipt = await publicClient.waitForTransactionReceipt({ hash })
-  if (receipt.status !== 'success') throw new Error('Oracle fulfillment transaction reverted.')
-  return { txHash: hash, prizeAmount: prizeAmount.toString(), prizeIndex }
+  const credited = await publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'claimable', args: [accountAddress] })
+  let payoutHash
+  if (credited > 0n) {
+    payoutHash = await walletClient.writeContract({
+      address: configuredVault,
+      abi: vaultAbi,
+      functionName: 'claimFor',
+      args: [accountAddress],
+    })
+    const payoutReceipt = await publicClient.waitForTransactionReceipt({ hash: payoutHash })
+    if (payoutReceipt.status !== 'success') throw new Error('Automatic HYPE payout reverted.')
+    prizeAmount = credited
+  }
+  return {
+    resolved: true,
+    fulfillmentTxHash: fulfillmentHash,
+    payoutTxHash: payoutHash,
+    prizeAmount: prizeAmount.toString(),
+    prizeIndex,
+  }
+}
+
+async function validateAddressSpin(accountAddress, prizeIndex) {
+  const [balance, minimumHold, lastSpinAt, pending, paused, availablePoolBalance, maxPrizeAmount, block] = await Promise.all([
+    publicClient.readContract({ address: configuredToken, abi: tokenAbi, functionName: 'balanceOf', args: [accountAddress] }),
+    publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'minimumHold' }),
+    publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'lastSpinAt', args: [accountAddress] }),
+    publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'hasPendingSpin', args: [accountAddress] }),
+    publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'paused' }),
+    publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'availablePoolBalance' }),
+    publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'maxPrizeAmount' }),
+    publicClient.getBlock({ blockTag: 'latest' }),
+  ])
+  if (paused) throw new Error('The reward vault is paused.')
+  if (balance < minimumHold) throw new Error('This address does not meet the $REEL holding requirement.')
+  if (pending) throw new Error('A spin for this address is already being resolved.')
+  const cooldown = await publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'COOLDOWN' })
+  if (block.timestamp < lastSpinAt + cooldown) throw new Error('This address is still in its 10-minute cooldown.')
+  if (maxPrizeAmount === 0n || availablePoolBalance < maxPrizeAmount) throw new Error('The reward pool cannot cover a spin right now.')
+  const prizeAmount = await publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'prizeAmounts', args: [BigInt(prizeIndex)] })
+  if (prizeAmount > availablePoolBalance) throw new Error('The selected prize is not currently available.')
 }
 
 async function readBody(request) {
@@ -143,25 +181,7 @@ const server = createServer(async (request, response) => {
     }
 
     const accountAddress = getAddress(body.wallet)
-    if (!/^\d+$/.test(String(body.lastSpinAt)) || !/^\d+$/.test(String(body.deadline)) || typeof body.signature !== 'string') {
-      return sendJson(response, 400, { error: 'Invalid spin authorization.' })
-    }
-    const message = {
-      wallet: accountAddress,
-      prizeIndex: body.prizeIndex,
-      lastSpinAt: BigInt(body.lastSpinAt),
-      deadline: BigInt(body.deadline),
-    }
-    const latestBlock = await publicClient.getBlock({ blockTag: 'latest' })
-    if (message.deadline < latestBlock.timestamp || message.deadline > latestBlock.timestamp + 300n) {
-      return sendJson(response, 400, { error: 'Spin authorization has expired or is too far in the future.' })
-    }
-    const [signer, onchainLastSpinAt] = await Promise.all([
-      recoverTypedDataAddress({ domain: authDomain, types: authTypes, primaryType: 'SpinAuthorization', message, signature: body.signature }),
-      publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'lastSpinAt', args: [accountAddress] }),
-    ])
-    if (signer.toLowerCase() !== accountAddress.toLowerCase()) return sendJson(response, 401, { error: 'Signature does not authorize this wallet.' })
-    if (onchainLastSpinAt !== message.lastSpinAt) return sendJson(response, 409, { error: 'Spin authorization is stale. Refresh eligibility and try again.' })
+    await validateAddressSpin(accountAddress, body.prizeIndex)
 
     const spinHash = await walletClient.writeContract({
       address: configuredAdapter,
