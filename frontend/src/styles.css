@@ -238,6 +238,7 @@ main { position: relative; isolation: isolate; overflow: hidden; }
 .footer .brand { color: var(--color-platinum); }
 .footer > span:nth-child(2) i { color: var(--color-lavender-phosphor); font-style: normal; }
 .footer .mono { font-size: 9px; }
+.footer-responsibility { flex-basis: 100%; margin: 0; color: var(--color-silver-mist); font: 10px/1.6 var(--font-matter); }
 
 @keyframes orb-drift { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-9px) rotate(3deg); } }
 @keyframes wheel-logo-spin { to { transform: rotate(360deg); } }

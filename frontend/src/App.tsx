@@ -487,7 +487,7 @@ function App() {
           </div>
         </div>
         {spinOutcome && toastVisible && createPortal(<div className={`spin-toast ${spinOutcome}`} role="status" aria-live="polite"><span>{spinOutcome === 'win' ? <>🎉 Nice spin! <strong>{formatPrize(resultPrizeAmount ?? 0n)} HYPE</strong> was sent to {displayAddress(wallet ?? undefined)}.</> : <><span className="sorry-bounce" aria-hidden="true">🙁</span> No luck this time. <strong>This address can spin again in 10 minutes.</strong></>}</span><button className="toast-dismiss" type="button" onClick={() => setToastVisible(false)} aria-label="Dismiss spin result">×</button></div>, document.body)}
-        <p className="game-disclaimer">The entered address must hold $WHEEL. The frontend selects a wheel slice and the relay submits that result; this is not independently verifiable randomness.</p>
+        
       </section>
       
       <section className="claims-section shell mx-auto w-[min(1120px,calc(100%-64px))] max-[640px]:w-[calc(100%-36px)]" id="claims">
@@ -522,7 +522,7 @@ function App() {
         <div className="rewards-explainer glass-card"><p className="section-kicker">HOW TO JOIN</p><p className="rewards-intro">$WHEEL is a community token on {elysium.name}. Trading fees from $WHEEL fund the reward vault, which holds HYPE for the prize pool. To get started, create an Elysium-compatible wallet, fund it with HYPE, then swap for $WHEEL on an Elysium DEX. Enter that wallet address here to check eligibility and spin.</p><div className="reward-facts"><div><strong>01 <span>Hold</span></strong><p>Keep at least {giftMinimumHold ? `${giftMinimumHold} $WHEEL` : 'the configured minimum'} in an Elysium wallet. The vault checks the address’s balance.</p></div><div><strong>02 <span>Spin</span></strong><p>Eligible addresses can spin once every 10 minutes. The relay submits the spin and covers its gas.</p></div><div><strong>03 <span>Receive</span></strong><p>When a spin wins, the vault sends HYPE straight to the entered address. No wallet connection or claim transaction is needed. A spin can also land on a no-prize slice.</p></div></div></div>
       </section>
 
-      <footer className="footer shell mx-auto flex w-[min(1120px,calc(100%-64px))] items-center justify-between max-[640px]:w-[calc(100%-36px)]"><a href="#top" className="brand"><span className="brand-mark"><WheelLogo /></span><span>$WHEEL<span className="brand-period">.</span></span></a><span>Built for the Elysium community</span><span className="mono">{elysium.name.toUpperCase()} · {elysium.id}</span></footer>
+      <footer className="footer shell mx-auto flex w-[min(1120px,calc(100%-64px))] items-center justify-between max-[640px]:w-[calc(100%-36px)]"><a href="#top" className="brand"><span className="brand-mark"><WheelLogo /></span><span>$WHEEL<span className="brand-period">.</span></span></a><span>Built for the Elysium community</span><span className="mono">{elysium.name.toUpperCase()} · {elysium.id}</span><p className="footer-responsibility">Play responsibly. Spins are for entertainment; prizes are not guaranteed, and crypto assets can lose value. Only participate if you meet your local age and legal requirements, and never risk more than you can afford to lose.</p></footer>
     </main>
   )
 }
