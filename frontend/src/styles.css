@@ -179,6 +179,8 @@ main { position: relative; isolation: isolate; overflow: hidden; }
 .spin-toast.win { border-color: rgb(203 255 252 / 50%); }
 .spin-toast.win strong { color: var(--color-lavender-phosphor); }
 .spin-toast.miss { border-color: rgb(187 199 198 / 40%); }
+.spin-toast.pending { border-color: rgb(203 255 252 / 34%); }
+.spin-toast.error { border-color: rgb(255 150 150 / 48%); }
 .toast-dismiss { flex: none; border: 0; color: var(--color-silver-mist); background: transparent; font-size: 19px; line-height: 1; cursor: pointer; }
 .sorry-bounce { display: inline-block; margin-right: 5px; animation: sorry-bob .8s ease-in-out both; }
 

@@ -105,7 +105,7 @@ function App() {
   const [wheelPrizes, setWheelPrizes] = useState<bigint[]>(() => Array<bigint>(prizeCount).fill(0n))
   const [wheelRotation, setWheelRotation] = useState(0)
   const [wheelSpinning, setWheelSpinning] = useState(false)
-  const [spinOutcome, setSpinOutcome] = useState<'win' | 'miss' | null>(null)
+  const [spinOutcome, setSpinOutcome] = useState<'win' | 'miss' | 'pending' | 'error' | null>(null)
   const [resultPrizeAmount, setResultPrizeAmount] = useState<bigint | null>(null)
   const [toastVisible, setToastVisible] = useState(false)
   const [poolLoading, setPoolLoading] = useState(false)
@@ -345,6 +345,7 @@ function App() {
         setNotice(`${formatPrize(amount)} HYPE has been sent to ${displayAddress(wallet)}.`)
         await refreshClaims()
       } else {
+        setSpinOutcome('miss')
         setNotice('Spin resolved. No HYPE prize was won this time.')
       }
     } catch (error) {
@@ -359,6 +360,9 @@ function App() {
     setSubmitting(true)
     setSpinOutcome(null)
     setResultPrizeAmount(null)
+    const requestController = new AbortController()
+    const requestTimeout = window.setTimeout(() => requestController.abort(), 45_000)
+    let requestCompleted = false
     try {
       if (!oracleApiUrl) throw new Error('VITE_ORACLE_API_URL is not configured to submit the sponsored spin.')
 
@@ -374,12 +378,21 @@ function App() {
       })
       setNotice('Your wheel is spinning. The relay is checking eligibility and submitting the spin…')
       const spinAnimation = new Promise((resolve) => window.setTimeout(resolve, 4300))
+      void spinAnimation.then(() => {
+        setWheelSpinning(false)
+        if (!requestCompleted) {
+          setSpinOutcome((current) => current ?? 'pending')
+          setNotice('The wheel has stopped. Waiting for the relay to confirm your result…')
+        }
+      })
       const response = await fetch(`${oracleApiUrl.replace(/\/$/, '')}/spin`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ wallet, prizeIndex }),
+        signal: requestController.signal,
       })
       const result = await response.json() as { requestId?: string; winner?: Address; prizeIndex?: number; prizeAmount?: string; resolved?: boolean; payoutTxHash?: `0x${string}`; error?: string }
+      requestCompleted = true
       await spinAnimation
       setWheelSpinning(false)
       if (!response.ok && response.status !== 202) throw new Error(result.error ?? 'The sponsored spin could not be submitted.')
@@ -390,20 +403,28 @@ function App() {
         const submission = { requestId: result.requestId, winner: result.winner, prizeIndex }
         localStorage.setItem('gift-pending-oracle-submission', JSON.stringify(submission))
         setOracleSubmission(submission)
+        setSpinOutcome('pending')
         setNotice('The wheel result is recorded, but reward settlement is pending. Retry in a moment.')
       } else {
         setNotice(won ? `Congratulations! ${formatPrize(BigInt(result.prizeAmount ?? '0'))} HYPE has been sent to ${displayAddress(wallet)}.` : 'No prize this time. This address can spin again in 10 minutes.')
         localStorage.removeItem('gift-pending-oracle-submission')
         setOracleSubmission(null)
-        if (won) await refreshClaims()
+        if (won) void refreshClaims()
       }
-      await checkEligibility(wallet, true)
+      void checkEligibility(wallet, true)
     } catch (error) {
+      requestCompleted = true
       setWheelSpinning(false)
-      setSpinOutcome(null)
-      await checkEligibility(wallet, true)
-      setNotice(friendlyError(error, 'The spin could not be completed. Check the address and try again.'))
+      setSpinOutcome('error')
+      setSnapshot(null)
+      if (requestController.signal.aborted) {
+        setNotice('The relay took too long to respond. Refresh eligibility before trying again; the request may still be processing.')
+      } else {
+        setNotice(friendlyError(error, 'The spin could not be completed. Refresh eligibility before trying again.'))
+      }
+      void checkEligibility(wallet, true)
     } finally {
+      window.clearTimeout(requestTimeout)
       setSubmitting(false)
     }
   }
@@ -414,6 +435,7 @@ function App() {
       return
     }
     setToastVisible(true)
+    if (spinOutcome === 'pending') return
     const timeout = window.setTimeout(() => setToastVisible(false), 6000)
     return () => window.clearTimeout(timeout)
   }, [spinOutcome])
@@ -507,10 +529,10 @@ function App() {
             <div className="wheel-topline"><span>PRIZE SELECTOR</span><span className="mono muted">8 OUTCOMES</span></div>
             <div className="wheel-stage"><div className="wheel-pointer" /> <div className={`wheel${wheelSpinning ? ' wheel-spinning' : ''}`} style={{ transform: `rotate(${wheelRotation}deg)` }}><div className="wheel-labels">{wheelPrizes.map((amount, i) => { const angle = (i * 45 + 22.5) * Math.PI / 180; let textAngle = i * 45 - 67.5; if (textAngle > 90) textAngle -= 180; if (textAngle <= -90) textAngle += 180; return <span key={`slice-${i}`} style={{ left: `${50 + Math.sin(angle) * 34}%`, top: `${50 - Math.cos(angle) * 34}%`, transform: `translate(-50%, -50%) rotate(${textAngle}deg)` }}>{amount === 0n ? retryLabels[(i - 1) % retryLabels.length] : `${formatPrize(amount)} HYPE`}</span> })}</div><div className="wheel-center"><WheelLogo /></div></div>{spinOutcome === 'win' && <div className="celebration-bubbles" aria-hidden="true">{Array.from({ length: 18 }, (_, i) => <span key={`cheer-${i}`} className="cheer-bubble" style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 6) * 0.11}s` }}>{['🎉', 'HYPE', '🎊', '$'][i % 4]}</span>)}</div>}</div>
             <p className="wheel-caption">Eight slices. One lucky moment.</p>
-            <button className="button-primary spin-button spin-card-button" onClick={() => void spin()} disabled={!canSpin || submitting}>{submitting ? 'Spinning…' : snapshot?.pending ? 'Spin resolving…' : snapshot && snapshot.remainingSeconds > 0 ? `Available in ${formatDuration(snapshot.remainingSeconds)}` : 'Spin the wheel'} <span>→</span></button>
+            <button className="button-primary spin-button spin-card-button" onClick={() => void spin()} disabled={!canSpin || submitting}>{submitting ? wheelSpinning ? 'Spinning…' : 'Resolving…' : snapshot?.pending ? 'Spin resolving…' : snapshot && snapshot.remainingSeconds > 0 ? `Available in ${formatDuration(snapshot.remainingSeconds)}` : 'Spin the wheel'} <span>→</span></button>
           </div>
         </div>
-        {spinOutcome && toastVisible && createPortal(<div className={`spin-toast ${spinOutcome}`} role="status" aria-live="polite"><span>{spinOutcome === 'win' ? <>🎉 Nice spin! <strong>{formatPrize(resultPrizeAmount ?? 0n)} HYPE</strong> was sent to {displayAddress(wallet ?? undefined)}.</> : <><span className="sorry-bounce" aria-hidden="true">🙁</span> No luck this time. <strong>This address can spin again in 10 minutes.</strong></>}</span><button className="toast-dismiss" type="button" onClick={() => setToastVisible(false)} aria-label="Dismiss spin result">×</button></div>, document.body)}
+        {spinOutcome && toastVisible && createPortal(<div className={`spin-toast ${spinOutcome}`} role="status" aria-live="polite"><span>{spinOutcome === 'win' ? <>🎉 Nice spin! <strong>{formatPrize(resultPrizeAmount ?? 0n)} HYPE</strong> was sent to {displayAddress(wallet ?? undefined)}.</> : spinOutcome === 'miss' ? <><span className="sorry-bounce" aria-hidden="true">🙁</span> No luck this time. <strong>This address can spin again in 10 minutes.</strong></> : spinOutcome === 'pending' ? oracleSubmission ? <>Spin submitted. Oracle settlement is pending. Use <strong>Retry oracle submission</strong> when available.</> : <>The wheel has stopped. Waiting for the relay to confirm your result…</> : notice}</span><button className="toast-dismiss" type="button" onClick={() => setToastVisible(false)} aria-label="Dismiss spin result">×</button></div>, document.body)}
         
       </section>
       
