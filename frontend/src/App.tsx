@@ -57,6 +57,13 @@ function formatPrize(amount: bigint) {
   return formatUnits(amount, 18).replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '')
 }
 
+function formatTokenAmount(amount: bigint, decimals: number) {
+  const [integer, fraction = ''] = formatUnits(amount, decimals).split('.')
+  const groupedInteger = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  const trimmedFraction = fraction.replace(/0+$/, '')
+  return trimmedFraction ? `${groupedInteger}.${trimmedFraction}` : groupedInteger
+}
+
 function displayAddress(address: Address | undefined) {
   return address ? `${address.slice(0, 8)}…${address.slice(-6)}` : 'Not configured'
 }
@@ -489,7 +496,7 @@ function App() {
             <div className="address-actions"><button className="button-primary connect-button" onClick={() => void checkAddress()} disabled={checking || submitting}>{checking ? 'Checking address…' : 'Check eligibility'} <span>↗</span></button>{wallet && <button className="address-clear" onClick={clearAddress} type="button" disabled={submitting}>CLEAR</button>}</div>
             {!giftTokenAddress || !giftVaultAddress || !oracleApiUrl ? <p className="config-notice">Add VITE_GIFT_TOKEN_ADDRESS, VITE_GIFT_VAULT_ADDRESS, and VITE_ORACLE_API_URL to enable spins and on-chain checks.</p> : <>
               {wallet && <button className="button-secondary check-button" onClick={() => void checkEligibility()} disabled={checking}>{checking ? 'Reading Elysium…' : 'Refresh eligibility'} <span>↻</span></button>}
-              {snapshot && <div className="eligibility-stats"><div><span>$WHEEL BALANCE</span><strong>{formatUnits(snapshot.balance, snapshot.tokenDecimals)}</strong></div><div><span>MINIMUM HOLD</span><strong>{formatUnits(snapshot.minimumHold, snapshot.tokenDecimals)} $WHEEL</strong></div><div><span>SPIN STATUS</span><strong>{snapshot.pending ? 'Resolving' : snapshot.remainingSeconds > 0 ? formatDuration(snapshot.remainingSeconds) : 'Available'}</strong></div></div>}
+              {snapshot && <div className="eligibility-stats"><div><span>$WHEEL BALANCE</span><strong>{formatTokenAmount(snapshot.balance, snapshot.tokenDecimals)}</strong></div><div><span>MINIMUM HOLD</span><strong>{formatTokenAmount(snapshot.minimumHold, snapshot.tokenDecimals)} $WHEEL</strong></div><div><span>SPIN STATUS</span><strong>{snapshot.pending ? 'Resolving' : snapshot.remainingSeconds > 0 ? formatDuration(snapshot.remainingSeconds) : 'Available'}</strong></div></div>}
               {eligibilityMessage && <div className={`notice ${canSpin ? 'notice-success' : ''}`} role="status"><span>{canSpin ? '✓' : 'ⓘ'}</span>{eligibilityMessage}</div>}
               {oracleSubmission && oracleSubmission.winner === wallet && <button className="button-secondary check-button" onClick={() => void retryOracleSubmission()} disabled={submitting}>{submitting ? 'Submitting result…' : 'Retry oracle submission'} <span>↻</span></button>}
             </>}
