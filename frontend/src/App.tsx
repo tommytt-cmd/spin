@@ -78,6 +78,16 @@ function withDeadline<T>(promise: Promise<T>, deadline: number): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => window.clearTimeout(timeoutId))
 }
 
+function displayRelayUrl() {
+  if (!oracleApiUrl) return 'not configured'
+  try {
+    const url = new URL(oracleApiUrl)
+    return `${url.origin}${url.pathname.replace(/\/$/, '')}`
+  } catch {
+    return oracleApiUrl.split(/[?#]/, 1)[0]
+  }
+}
+
 function friendlyError(error: unknown, fallback: string) {
   console.error('Frontend action failed:', error)
   let current = error
@@ -97,7 +107,7 @@ function friendlyError(error: unknown, fallback: string) {
   if (message.includes('already being resolved') || message.includes('pending spin')) return 'A spin for this address is already being resolved. Refresh eligibility in a moment.'
   if (message.includes('cooldown')) return 'This address is still in its 10-minute cooldown. Refresh eligibility to see the remaining time.'
   if (message.includes('reward pool cannot cover') || message.includes('selected prize is not currently available')) return 'The reward pool cannot cover this spin right now. Please try again after it is funded.'
-  if (message.includes('failed to fetch') || message.includes('networkerror') || message.includes('load failed')) return 'Could not reach the spin relay. Check that the relay is online, then try again.'
+  if (message.includes('failed to fetch') || message.includes('networkerror') || message.includes('load failed')) return `Could not reach the spin relay at ${displayRelayUrl()}. Check the URL and relay status, then try again.`
   if (message.includes('execution reverted') || message.includes('rpc error') || message.includes('nonce')) return 'The relay could not submit the spin transaction. Check the relay service logs and signer balance.'
   if (message.includes('unexpected token') || message.includes('json')) return 'The spin relay returned an invalid response. Check that the deployed relay is running the current version.'
   return fallback
@@ -426,7 +436,7 @@ function App() {
       setSpinOutcome('error')
       setSnapshot(null)
       if (requestController.signal.aborted) {
-        setNotice('The relay took too long to respond. Refresh eligibility before trying again; the request may still be processing.')
+        setNotice(`The relay at ${displayRelayUrl()} took too long to respond. Refresh eligibility before trying again; the request may still be processing.`)
       } else {
         setNotice(friendlyError(error, 'The spin could not be completed. Refresh eligibility before trying again.'))
       }
