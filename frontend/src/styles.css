@@ -150,9 +150,12 @@ main { position: relative; isolation: isolate; overflow: hidden; }
 .play-card h3 { margin: 32px 0 12px; color: var(--color-platinum); font-size: 36px; font-weight: 500; line-height: 1.02; letter-spacing: -.05em; }
 .play-description { margin: 0; color: var(--color-silver-mist); font-size: 13px; line-height: 1.55; }
 .address-input-label { display: block; margin: 25px 0 8px; color: var(--color-silver-mist); font: 9px var(--mono); letter-spacing: .1em; }
+.address-input-row { display: flex; align-items: stretch; gap: 8px; }
 .eligible-address-input { display: block; width: 100%; padding: 13px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-small); outline: none; color: var(--color-liquid-mist); background: rgb(1 29 28 / 58%); font: 12px var(--mono); transition: border-color .2s ease, background .2s ease; }
+.address-input-row .eligible-address-input { min-width: 0; flex: 1; }
 .eligible-address-input::placeholder { color: #7e9895; }
 .eligible-address-input:focus { border-color: var(--color-liquid-mist); }
+.address-input-row .address-paste { width: auto; flex: 0 0 auto; margin: 0; padding: 0 15px; }
 .address-actions { display: flex; align-items: center; gap: 12px; margin-top: 13px; }
 .address-actions .connect-button { flex: 1; margin: 0; }
 .address-clear { border: 0; color: var(--color-silver-mist); background: transparent; font: 9px var(--mono); cursor: pointer; }

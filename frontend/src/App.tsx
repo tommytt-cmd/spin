@@ -281,6 +281,23 @@ function App() {
     setNotice('Enter an Elysium wallet address to check eligibility.')
   }
 
+  const pasteAddress = async () => {
+    try {
+      if (!navigator.clipboard?.readText) throw new Error('Clipboard access is unavailable.')
+      const pastedAddress = (await navigator.clipboard.readText()).trim()
+      if (!pastedAddress) {
+        setNotice('Your clipboard is empty. Copy a wallet address, then try again.')
+        return
+      }
+      setAddressInput(pastedAddress)
+      setWallet(null)
+      setSnapshot(null)
+      setNotice('Address pasted. Check eligibility when ready.')
+    } catch {
+      setNotice('Could not read the clipboard. Allow clipboard access or paste the address manually.')
+    }
+  }
+
   const copyAddress = async (address: Address | undefined, label: string) => {
     if (!address) {
       setNotice(`Set ${label === 'token' ? 'VITE_GIFT_TOKEN_ADDRESS' : 'VITE_GIFT_VAULT_ADDRESS'} to enable copying.`)
@@ -468,7 +485,7 @@ function App() {
             <h3>Enter a<br />wallet <span className="gradient-text">address.</span></h3>
             <p className="play-description">No wallet connection needed. We check the entered address’s $WHEEL balance and spin cooldown on Elysium.</p>
             <label className="address-input-label" htmlFor="eligible-address">ELYSIUM WALLET ADDRESS</label>
-            <input id="eligible-address" className="eligible-address-input" value={addressInput} onChange={(event) => { setAddressInput(event.target.value); setWallet(null); setSnapshot(null); setNotice('') }} onKeyDown={(event) => { if (event.key === 'Enter') void checkAddress() }} placeholder="0x…" autoComplete="off" spellCheck={false} disabled={submitting} />
+            <div className="address-input-row"><input id="eligible-address" className="eligible-address-input" value={addressInput} onChange={(event) => { setAddressInput(event.target.value); setWallet(null); setSnapshot(null); setNotice('') }} onKeyDown={(event) => { if (event.key === 'Enter') void checkAddress() }} placeholder="0x…" autoComplete="off" spellCheck={false} disabled={submitting} /><button className="button-secondary address-paste" onClick={() => void pasteAddress()} type="button" disabled={submitting}>Paste</button></div>
             <div className="address-actions"><button className="button-primary connect-button" onClick={() => void checkAddress()} disabled={checking || submitting}>{checking ? 'Checking address…' : 'Check eligibility'} <span>↗</span></button>{wallet && <button className="address-clear" onClick={clearAddress} type="button" disabled={submitting}>CLEAR</button>}</div>
             {!giftTokenAddress || !giftVaultAddress || !oracleApiUrl ? <p className="config-notice">Add VITE_GIFT_TOKEN_ADDRESS, VITE_GIFT_VAULT_ADDRESS, and VITE_ORACLE_API_URL to enable spins and on-chain checks.</p> : <>
               {wallet && <button className="button-secondary check-button" onClick={() => void checkEligibility()} disabled={checking}>{checking ? 'Reading Elysium…' : 'Refresh eligibility'} <span>↻</span></button>}
@@ -493,7 +510,7 @@ function App() {
       <section className="claims-section shell mx-auto w-[min(1120px,calc(100%-64px))] max-[640px]:w-[calc(100%-36px)]" id="claims">
         <div className="section-heading claims-heading"><div><p className="section-kicker">COMMUNITY REWARDS</p><h2>Recent <span className="gradient-text">claims.</span></h2></div><button className="claims-refresh" type="button" onClick={() => void refreshClaims()} disabled={claimsLoading}>{claimsLoading ? 'Loading…' : 'Refresh claims ↻'}</button></div>
         <div className="claims-card glass-card">
-          <div className="claims-caption"><span>Successful vault payouts</span><span>{hypeUsdPrice ? `USD estimate · 1 HYPE = $${hypeUsdPrice.toLocaleString()}` : 'USD estimate not configured'}</span></div>
+          <div className="claims-caption"><span>Successful vault payouts</span>{/*<span>{hypeUsdPrice ? `USD estimate · 1 HYPE = $${hypeUsdPrice.toLocaleString()}` : 'USD estimate not configured'}</span>*/}</div>
           <div className="claims-scroll"><table className="claims-table"><thead><tr><th>Wallet</th><th>Amount</th><th>USD value</th><th>Claimed</th></tr></thead><tbody>
             {claimRows.map((claim, index) => {
               const hypeAmount = Number(formatUnits(claim.amount, 18))
@@ -522,7 +539,7 @@ function App() {
         <div className="rewards-explainer glass-card"><p className="section-kicker">HOW TO JOIN</p><p className="rewards-intro">$WHEEL is a community token on {elysium.name}. Trading fees from $WHEEL fund the reward vault, which holds HYPE for the prize pool. To get started, create an Elysium-compatible wallet, fund it with HYPE, then swap for $WHEEL on an Elysium DEX. Enter that wallet address here to check eligibility and spin.</p><div className="reward-facts"><div><strong>01 <span>Hold</span></strong><p>Keep at least {giftMinimumHold ? `${giftMinimumHold} $WHEEL` : 'the configured minimum'} in an Elysium wallet. The vault checks the address’s balance.</p></div><div><strong>02 <span>Spin</span></strong><p>Eligible addresses can spin once every 10 minutes. The relay submits the spin and covers its gas.</p></div><div><strong>03 <span>Receive</span></strong><p>When a spin wins, the vault sends HYPE straight to the entered address. No wallet connection or claim transaction is needed. A spin can also land on a no-prize slice.</p></div></div></div>
       </section>
 
-      <footer className="footer shell mx-auto flex w-[min(1120px,calc(100%-64px))] items-center justify-between max-[640px]:w-[calc(100%-36px)]"><a href="#top" className="brand"><span className="brand-mark"><WheelLogo /></span><span>$WHEEL<span className="brand-period">.</span></span></a><span>Built for the Elysium community</span><span className="mono">{elysium.name.toUpperCase()} · {elysium.id}</span><p className="footer-responsibility">Play responsibly. Spins are for entertainment; prizes are not guaranteed, and crypto assets can lose value. Only participate if you meet your local age and legal requirements, and never risk more than you can afford to lose.</p></footer>
+      <footer className="footer shell mx-auto flex w-[min(1120px,calc(100%-64px))] items-center justify-between max-[640px]:w-[calc(100%-36px)]"><a href="#top" className="brand"><span className="brand-mark"><WheelLogo /></span><span>$WHEEL<span className="brand-period">.</span></span></a><span>Built for the $WHEEL holders community. Wheel Spins are for fun; prizes are not guaranteed.</span><span className="mono">{elysium.name.toUpperCase()} · {elysium.id}</span></footer>
     </main>
   )
 }
