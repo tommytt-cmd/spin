@@ -35,6 +35,14 @@ type PoolStatus = Pick<EligibilitySnapshot, 'poolBalance' | 'availablePoolBalanc
 type OracleSubmission = { requestId: string; winner: Address; prizeIndex: number }
 type ClaimRow = { account: Address; amount: bigint; timestamp: bigint }
 
+function WheelLogo() {
+  return <svg className="wheel-logo" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+    <circle cx="12" cy="12" r="9.2" />
+    <path d="M12 2.8v7m0 4.4v7M2.8 12h7m4.4 0h7M5.5 5.5l5 5m3 3 5 5m0-13-5 5m-3 3-5 5" />
+    <circle className="wheel-logo-hub" cx="12" cy="12" r="2.1" />
+  </svg>
+}
+
 function getConfiguredAddress(value: string | undefined): Address | undefined {
   return value && isAddress(value) ? getAddress(value) : undefined
 }
@@ -51,6 +59,16 @@ function formatPrize(amount: bigint) {
 
 function displayAddress(address: Address | undefined) {
   return address ? `${address.slice(0, 8)}…${address.slice(-6)}` : 'Not configured'
+}
+
+function withDeadline<T>(promise: Promise<T>, deadline: number): Promise<T> {
+  const remaining = deadline - Date.now()
+  if (remaining <= 0) return Promise.reject(new Error('Recent claims request timed out.'))
+  let timeoutId = 0
+  const timeout = new Promise<T>((_, reject) => {
+    timeoutId = window.setTimeout(() => reject(new Error('Recent claims request timed out.')), remaining)
+  })
+  return Promise.race([promise, timeout]).finally(() => window.clearTimeout(timeoutId))
 }
 
 function friendlyError(error: unknown, fallback: string) {
@@ -87,6 +105,7 @@ function App() {
   const [claimRows, setClaimRows] = useState<ClaimRow[]>([])
   const [claimsLoading, setClaimsLoading] = useState(false)
   const [claimsError, setClaimsError] = useState('')
+  const [claimsScanLimited, setClaimsScanLimited] = useState(false)
   const [notice, setNotice] = useState('')
   const [oracleSubmission, setOracleSubmission] = useState<OracleSubmission | null>(() => {
     try {
@@ -182,34 +201,43 @@ function App() {
   const refreshClaims = async () => {
     if (!giftVaultAddress) {
       setClaimRows([])
+      setClaimsScanLimited(false)
       setClaimsError('Set VITE_GIFT_VAULT_ADDRESS to load claim history.')
       return
     }
     if (!vaultDeployBlockText || !/^\d+$/.test(vaultDeployBlockText)) {
       setClaimRows([])
+      setClaimsScanLimited(false)
       setClaimsError('Set VITE_GIFT_VAULT_DEPLOY_BLOCK to load claim history.')
       return
     }
     setClaimsLoading(true)
     setClaimsError('')
+    setClaimsScanLimited(false)
+    const deadline = Date.now() + 20_000
     try {
       const firstBlock = BigInt(vaultDeployBlockText)
-      let endBlock = await publicClient.getBlockNumber()
+      let endBlock = await withDeadline(publicClient.getBlockNumber(), deadline)
       if (endBlock < firstBlock) {
         setClaimRows([])
         return
       }
       // This RPC's free tier caps eth_getLogs at a 10-block inclusive range.
       const chunkSize = 10n
+      const maxLookbackBlocks = 1000n
+      const scanStartBlock = endBlock - firstBlock + 1n > maxLookbackBlocks
+        ? endBlock - maxLookbackBlocks + 1n
+        : firstBlock
+      setClaimsScanLimited(scanStartBlock > firstBlock)
       const logs: Awaited<ReturnType<typeof publicClient.getLogs<typeof prizeClaimedEvent>>> = []
-      while (endBlock >= firstBlock && logs.length < 10) {
+      while (endBlock >= scanStartBlock && logs.length < 10) {
         const ranges: Array<{ fromBlock: bigint; toBlock: bigint }> = []
-        for (let index = 0; index < 8 && endBlock >= firstBlock; index += 1) {
-          const fromBlock = endBlock - firstBlock + 1n > chunkSize ? endBlock - chunkSize + 1n : firstBlock
+        for (let index = 0; index < 8 && endBlock >= scanStartBlock; index += 1) {
+          const fromBlock = endBlock - scanStartBlock + 1n > chunkSize ? endBlock - chunkSize + 1n : scanStartBlock
           ranges.push({ fromBlock, toBlock: endBlock })
           endBlock = fromBlock - 1n
         }
-        const batches = await Promise.all(ranges.map(({ fromBlock, toBlock }) => publicClient.getLogs({ address: giftVaultAddress, event: prizeClaimedEvent, fromBlock, toBlock })))
+        const batches = await withDeadline(Promise.all(ranges.map(({ fromBlock, toBlock }) => publicClient.getLogs({ address: giftVaultAddress, event: prizeClaimedEvent, fromBlock, toBlock }))), deadline)
         for (const batch of batches) logs.push(...batch)
       }
       logs.sort((a, b) => {
@@ -218,10 +246,10 @@ function App() {
       })
       const recent = logs.slice(0, 10).filter((log) => log.args.account && log.args.amount !== undefined && log.blockNumber !== null)
       const timestamps = new Map<bigint, bigint>()
-      await Promise.all([...new Set(recent.map((log) => log.blockNumber!))].map(async (blockNumber) => {
+      await withDeadline(Promise.all([...new Set(recent.map((log) => log.blockNumber!))].map(async (blockNumber) => {
         const block = await publicClient.getBlock({ blockNumber })
         timestamps.set(blockNumber, block.timestamp)
-      }))
+      })), deadline)
       setClaimRows(recent.map((log) => ({ account: log.args.account!, amount: log.args.amount!, timestamp: timestamps.get(log.blockNumber!) ?? 0n })))
     } catch (error) {
       console.error('Recent claims request failed:', error)
@@ -411,49 +439,33 @@ function App() {
     <main className="relative isolate overflow-hidden">
       <div className="ambient ambient-one" /><div className="ambient ambient-two" />
       <header className="topbar shell mx-auto flex w-[min(1120px,calc(100%-64px))] items-center justify-between max-[640px]:w-[calc(100%-36px)]">
-        <a href="#top" className="brand" aria-label="$WHEEL home"><span className="brand-mark">W</span><span>$WHEEL<span className="brand-period">.</span></span></a>
+        <a href="#top" className="brand" aria-label="$WHEEL home"><span className="brand-mark"><WheelLogo /></span><span>$WHEEL<span className="brand-period">.</span></span></a>
         <nav className="nav-links"><a href="#pool">Reward pool</a><a href="#wheel">Spin</a><a href="#token">Token</a><a href="#buy">How to buy</a></nav>
         <div className="top-actions">{/*<span className="network"><i /> {elysium.name.toUpperCase()}</span><button className="sound-button" onClick={() => setSound(!sound)} aria-label="Toggle sound">{sound ? '♫' : '♪'} <span>{sound ? 'Sound on' : 'Sound off'}</span></button>*/}<a className="nav-cta" href="#wheel">Play now <span>↗</span></a></div>
       </header>
 
       <section className="hero shell mx-auto grid w-[min(1120px,calc(100%-64px))] grid-cols-2 items-center max-[640px]:w-[calc(100%-36px)] max-[640px]:grid-cols-1" id="top">
         <div className="hero-copy">
-          <div className="eyebrow"><span className="eyebrow-dot" /> Free spins for $WHEEL holders</div>
-          <h1>A little $WHEEL.<br />A little <span className="gradient-text">luck.</span></h1>
-          <p className="hero-lede">Enter an eligible $WHEEL wallet address and spin for a chance to have HYPE sent straight to it.</p>
-          <div className="hero-actions"><a className="button-primary" href="#wheel">Jump to the wheel <span>↓</span></a><span className="free-note"><span>•</span> 100% free spins</span></div>
-          <div className="feature-list"><span><b>01</b> Instant address check</span><span><b>02</b> One spin every 10 min</span><span><b>03</b> Direct HYPE payouts</span></div>
+          <div className="eyebrow"><span className="eyebrow-dot" /> ELYSIUM · HOLDER REWARDS</div>
+          <h1>Put your<br />$WHEEL to <span className="gradient-text">work.</span></h1>
+          <p className="hero-lede">Check a holder address, review the prize slots, and spin for HYPE. Winners are paid directly by the vault.</p>
+          <div className="hero-actions"><a className="button-primary" href="#wheel">Enter the draw <span>↘</span></a><span className="free-note"><span>•</span> One spin every 10 minutes</span></div>
         </div>
-        <div className="hero-art" aria-label="Glowing gift box illustration" role="img">
-          <div className="orbit orbit-a" /><div className="orbit orbit-b" />
-          <div className="gift-glow" /><div className="gift-box"><div className="gift-lid" /><div className="gift-body"><div className="gift-ribbon" /></div><div className="gift-bow bow-left" /><div className="gift-bow bow-right" /></div>
-          <span className="float-chip chip-one">✦ <small>GOOD LUCK</small></span><span className="float-chip chip-two">$WHEEL <small>COMMUNITY REWARDS</small></span>
-          <div className="art-caption"><span className="pulse-dot" /> A spin could be your next little win</div>
+        <div className="hero-pool" id="pool">
+          <div className="pool-label"><span className="status-live"><i /> LIVE VAULT</span><button className="refresh-button" onClick={() => { void refreshPool(true); if (wallet) void checkEligibility(wallet, true) }} disabled={poolLoading} aria-label="Refresh pool balance">{poolLoading ? '…' : '↻'}</button></div>
+          <p className="hero-pool-label">AVAILABLE POOL BALANCE</p>
+          <div className="hero-pool-amount">{poolStatus ? formatUnits(poolStatus.poolBalance, 18) : '—'} <span>HYPE</span></div>
+          <p className="pool-usd">{poolStatus ? `Available for spins: ${formatUnits(poolStatus.availablePoolBalance, 18)} HYPE` : giftVaultAddress ? poolLoading ? 'Fetching live balance…' : 'Vault balance unavailable' : 'Set VITE_GIFT_VAULT_ADDRESS to read the live pool'}</p>
+          <div className="hero-pool-meta"><div><span>TOP PRIZE</span><strong>{poolStatus ? `${formatUnits(poolStatus.maxPrizeAmount, 18)} HYPE` : '—'}</strong></div><div><span>POOL STATUS</span><strong className="vault-status"><i />{poolStatus ? poolStatus.maxPrizeAmount === 0n ? 'Not configured' : poolStatus.availablePoolBalance >= poolStatus.maxPrizeAmount ? 'Ready' : 'Needs funding' : 'Connecting'}</strong></div></div>
         </div>
-        <div className="scroll-cue"><span /> SCROLL TO EXPLORE</div>
-      </section>
-
-      <section className="pool-section shell mx-auto grid w-[min(1120px,calc(100%-64px))] grid-cols-[1.6fr_.8fr] gap-[18px] max-[640px]:w-[calc(100%-36px)] max-[640px]:grid-cols-1" id="pool">
-        <div className="pool-card glass-card">
-          <div className="pool-label"><span className="status-live"><i /> LIVE VAULT BALANCE</span><span className="mono muted">ELYSIUM · HYPE</span></div>
-          <div className="pool-main"><div><p className="section-kicker">Community reward pool</p><div className="pool-amount">{poolStatus ? formatUnits(poolStatus.poolBalance, 18) : '—'} <span>HYPE</span></div><p className="pool-usd">{poolStatus ? `Available for spins: ${formatUnits(poolStatus.availablePoolBalance, 18)} HYPE · Largest prize: ${formatUnits(poolStatus.maxPrizeAmount, 18)} HYPE` : giftVaultAddress ? poolLoading ? 'Fetching live balance from Elysium…' : 'Vault balance unavailable' : 'Set VITE_GIFT_VAULT_ADDRESS to read the live pool'}</p></div><button className="refresh-button" onClick={() => { void refreshPool(true); if (wallet) void checkEligibility(wallet, true) }} disabled={poolLoading} aria-label="Refresh pool balance">{poolLoading ? '…' : '↻'}</button></div>
-          <div className="pool-bottom"><span>Balance refreshes every 15 seconds and on demand.</span><span className="vault-status"><i />{poolStatus ? poolStatus.maxPrizeAmount === 0n ? 'Prize table not set' : poolStatus.availablePoolBalance >= poolStatus.maxPrizeAmount ? 'Covers largest prize' : 'Needs more HYPE' : 'Waiting for vault'}</span></div>
-        </div>
-        <div className="pool-aside"><p>Good things happen<br />when we spin together.</p><span className="aside-small">COMMUNITY FIRST, ALWAYS</span></div>
       </section>
 
       <section className="wheel-section shell mx-auto w-[min(1120px,calc(100%-64px))] max-[640px]:w-[calc(100%-36px)]" id="wheel">
-        <div className="section-heading"><div><p className="section-kicker">YOUR MOMENT</p><h2>Ready when <span className="gradient-text">you are.</span></h2></div><span className="cooldown-pill"><span>◷</span> 1 spin / 10 minutes</span></div>
+        <div className="section-heading"><div><p className="section-kicker">SPIN TERMINAL · 01</p><h2>Check in. <span className="gradient-text">Take a turn.</span></h2></div><span className="cooldown-pill"><span>◷</span> 1 spin / 10 minutes</span></div>
         <div className="game-grid grid grid-cols-2 gap-[18px] max-[640px]:grid-cols-1">
-          <div className="wheel-card glass-card">
-            <div className="wheel-topline"><span>THE $WHEEL WHEEL</span><span className="mono muted">ELYSIUM · #01</span></div>
-            <div className="wheel-stage"><div className="wheel-pointer" /> <div className={`wheel${wheelSpinning ? ' wheel-spinning' : ''}`} style={{ transform: `rotate(${wheelRotation}deg)` }}><div className="wheel-labels">{wheelPrizes.map((amount, i) => <span key={`slice-${i}`} style={{ transform: `rotate(${i * 45 + 22.5}deg)` }}>{amount === 0n ? retryLabels[(i - 1) % retryLabels.length] : `${formatPrize(amount)} HYPE`}</span>)}</div><div className="wheel-center"><span>G</span></div></div>{spinOutcome === 'win' && <div className="celebration-bubbles" aria-hidden="true">{Array.from({ length: 18 }, (_, i) => <span key={`cheer-${i}`} className="cheer-bubble" style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 6) * 0.11}s` }}>{['🎉', 'HYPE', '🎊', '$'][i % 4]}</span>)}</div>}</div>
-            <p className="wheel-caption">Eight slices. One lucky moment.</p>
-            <button className="button-primary spin-button spin-card-button" onClick={() => void spin()} disabled={!canSpin || submitting}>{submitting ? 'Spinning…' : snapshot?.pending ? 'Spin resolving…' : snapshot && snapshot.remainingSeconds > 0 ? `Available in ${formatDuration(snapshot.remainingSeconds)}` : 'Spin the wheel'} <span>→</span></button>
-          </div>
           <div className="play-card glass-card">
-            <div className="play-step"><span>STEP 01</span><span className="step-line" /><span>ENTER & CHECK</span></div>
-            <h3>Enter your<br />wallet <span className="gradient-text">address.</span></h3>
+            <div className="play-step"><span>01</span><span className="step-line" /><span>HOLDER CHECK</span></div>
+            <h3>Enter a<br />wallet <span className="gradient-text">address.</span></h3>
             <p className="play-description">No wallet connection needed. We check the entered address’s $WHEEL balance and spin cooldown on Elysium.</p>
             <label className="address-input-label" htmlFor="eligible-address">ELYSIUM WALLET ADDRESS</label>
             <input id="eligible-address" className="eligible-address-input" value={addressInput} onChange={(event) => { setAddressInput(event.target.value); setWallet(null); setSnapshot(null); setNotice('') }} onKeyDown={(event) => { if (event.key === 'Enter') void checkAddress() }} placeholder="0x…" autoComplete="off" spellCheck={false} disabled={submitting} />
@@ -466,6 +478,12 @@ function App() {
             </>}
             <div className="play-divider" />
             <p className="play-fineprint">The relay submits the spin and sends any HYPE prize directly to the entered address. No wallet transaction is needed.</p>
+          </div>
+          <div className="wheel-card glass-card">
+            <div className="wheel-topline"><span>PRIZE SELECTOR</span><span className="mono muted">8 OUTCOMES</span></div>
+            <div className="wheel-stage"><div className="wheel-pointer" /> <div className={`wheel${wheelSpinning ? ' wheel-spinning' : ''}`} style={{ transform: `rotate(${wheelRotation}deg)` }}><div className="wheel-labels">{wheelPrizes.map((amount, i) => { const angle = (i * 45 + 22.5) * Math.PI / 180; let textAngle = i * 45 - 67.5; if (textAngle > 90) textAngle -= 180; if (textAngle <= -90) textAngle += 180; return <span key={`slice-${i}`} style={{ left: `${50 + Math.sin(angle) * 34}%`, top: `${50 - Math.cos(angle) * 34}%`, transform: `translate(-50%, -50%) rotate(${textAngle}deg)` }}>{amount === 0n ? retryLabels[(i - 1) % retryLabels.length] : `${formatPrize(amount)} HYPE`}</span> })}</div><div className="wheel-center"><WheelLogo /></div></div>{spinOutcome === 'win' && <div className="celebration-bubbles" aria-hidden="true">{Array.from({ length: 18 }, (_, i) => <span key={`cheer-${i}`} className="cheer-bubble" style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 6) * 0.11}s` }}>{['🎉', 'HYPE', '🎊', '$'][i % 4]}</span>)}</div>}</div>
+            <p className="wheel-caption">Eight slices. One lucky moment.</p>
+            <button className="button-primary spin-button spin-card-button" onClick={() => void spin()} disabled={!canSpin || submitting}>{submitting ? 'Spinning…' : snapshot?.pending ? 'Spin resolving…' : snapshot && snapshot.remainingSeconds > 0 ? `Available in ${formatDuration(snapshot.remainingSeconds)}` : 'Spin the wheel'} <span>→</span></button>
           </div>
         </div>
         {spinOutcome && toastVisible && createPortal(<div className={`spin-toast ${spinOutcome}`} role="status" aria-live="polite"><span>{spinOutcome === 'win' ? <>🎉 Nice spin! <strong>{formatPrize(resultPrizeAmount ?? 0n)} HYPE</strong> was sent to {displayAddress(wallet ?? undefined)}.</> : <><span className="sorry-bounce" aria-hidden="true">🙁</span> No luck this time. <strong>This address can spin again in 10 minutes.</strong></>}</span><button className="toast-dismiss" type="button" onClick={() => setToastVisible(false)} aria-label="Dismiss spin result">×</button></div>, document.body)}
@@ -484,29 +502,27 @@ function App() {
             })}
           </tbody></table></div>
           {claimsLoading && claimRows.length === 0 && <p className="claims-message">Loading recent claims from the vault…</p>}
-          {!claimsLoading && !claimsError && claimRows.length === 0 && <p className="claims-message">No claims have been recorded yet.</p>}
+          {!claimsLoading && !claimsError && claimRows.length === 0 && <p className="claims-message">{claimsScanLimited ? 'No claims found in the recent scan window.' : 'No claims have been recorded yet.'}</p>}
           {claimsError && <p className="claims-message">{claimsError}</p>}
         </div>
       </section>
 
       <section className="token-section shell mx-auto grid w-[min(1120px,calc(100%-64px))] grid-cols-[.75fr_1.25fr] items-center gap-[95px] max-[640px]:w-[calc(100%-36px)] max-[640px]:grid-cols-1" id="token">
-        <div className="token-intro"><p className="section-kicker">THE TOKEN</p><h2>Made for the<br /><span className="gradient-text">community.</span></h2><p>$WHEEL is a community token on Elysium. Hold it to join the fun and take part in the rewards experience.</p><a className="text-link" href={elysium.blockExplorers.default.url} target="_blank" rel="noreferrer">Explore Elyscan <span>↗</span></a></div>
+        <div className="token-intro glass-card">
+          <p className="section-kicker">THE TOKEN · ELYSIUM</p>
+          <h2>$WHEEL holders can take part<br className="token-heading-break" /> in HYPE rewards.</h2>
+          <p className="token-intro-description">Trading fees fund the shared reward vault. Eligible holders can enter their Elysium address, check the current prize pool, and spin once every ten minutes.</p>
+          <a className="text-link" href={elysium.blockExplorers.default.url} target="_blank" rel="noreferrer">Explore Elysium <span>↗</span></a>
+        </div>
         <div className="token-details glass-card"><div className="detail-row"><span>TOKEN</span><strong>$WHEEL <small>ERC-20</small></strong></div><div className="detail-row"><span>NETWORK</span><strong><i className="network-dot" /> {elysium.name}</strong></div><div className="detail-row"><span>NATIVE ASSET</span><strong>HYPE</strong></div><div className="detail-row"><span>TOKEN CONTRACT</span><strong className="address-row"><span title={giftTokenAddress}>{displayAddress(giftTokenAddress)}</span><button aria-label="Copy token address" onClick={() => void copyAddress(giftTokenAddress, 'token')}>⧉</button></strong></div><div className="detail-row"><span>REWARD VAULT</span><strong className="address-row"><span title={giftVaultAddress}>{displayAddress(giftVaultAddress)}</span><button aria-label="Copy vault address" onClick={() => void copyAddress(giftVaultAddress, 'vault')}>⧉</button></strong></div><div className="token-stats"><div><span>MINIMUM HOLD</span><strong>{giftMinimumHold ? `${giftMinimumHold} $WHEEL` : 'Not configured'}</strong></div><div><span>TOTAL SUPPLY</span><strong>{giftTotalSupply ? `${giftTotalSupply} $WHEEL` : 'Not configured'}</strong></div></div><div className="details-foot"><span>Chain ID {elysium.id} · HYPE gas</span><span className="status-live"><i /> ELYSIUM</span></div></div>
       </section>
 
       <section className="buy-section shell mx-auto w-[min(1120px,calc(100%-64px))] max-[640px]:w-[calc(100%-36px)]" id="buy">
-        <div className="section-heading"><div><p className="section-kicker">NEW TO $WHEEL?</p><h2>Hold $WHEEL.<br /><span className="gradient-text">Spin for HYPE.</span></h2></div><span className="buy-side-note">A community token<br />with a shared reward vault.</span></div>
-        <div className="rewards-explainer glass-card"><p className="section-kicker">HOW THE REWARDS WORK</p><p className="rewards-intro">$WHEEL is a community token on {elysium.name}. Trading fees from $WHEEL fund the reward vault, which holds HYPE for the prize pool. Eligible holders can enter their address and spin; any prize is sent directly to that address.</p><div className="reward-facts"><div><strong>01 <span>Hold</span></strong><p>Keep at least {giftMinimumHold ? `${giftMinimumHold} $WHEEL` : 'the configured minimum'} in an Elysium wallet. The vault checks the address’s balance.</p></div><div><strong>02 <span>Spin</span></strong><p>Eligible addresses can spin once every 10 minutes. The relay submits the spin and covers its gas.</p></div><div><strong>03 <span>Receive</span></strong><p>When a spin wins, the vault sends HYPE straight to the entered address. No wallet connection or claim transaction is needed. A spin can also land on a no-prize slice.</p></div></div></div>
-        <div className="steps-intro"><p className="section-kicker">GET STARTED</p><p>Create a wallet on Elysium, get HYPE and swap for $WHEEL to join in.</p></div>
-        <div className="steps-grid grid grid-cols-4 gap-3 max-[900px]:grid-cols-2">{[
-          ['01', 'Create a wallet', `Use an EVM-compatible wallet and add ${elysium.name} (chain ID ${elysium.id}).`],
-          ['02', 'Add HYPE', 'Bridge HYPE to Elysium to cover gas and your token swap.'],
-          ['03', 'Swap for $WHEEL', 'Use an Elysium DEX to exchange HYPE for $WHEEL.'],
-          ['04', 'Enter & spin', 'Paste your Elysium wallet address. We check its balance and cooldown before the spin.'],
-        ].map(([num, title, copy]) => <article className="step-card glass-card" key={num}><div className="step-card-top"><span>{num}</span><span className="step-arrow">↗</span></div><h3>{title}</h3><p>{copy}</p></article>)}</div>
+        <div className="section-heading"><div><p className="section-kicker">NEW TO $WHEEL?</p><h2>Hold $WHEEL.<br /><span className="gradient-text">Spin for HYPE.</span></h2></div><span className="buy-side-note">A quick guide from<br />wallet to first spin.</span></div>
+        <div className="rewards-explainer glass-card"><p className="section-kicker">HOW TO JOIN</p><p className="rewards-intro">$WHEEL is a community token on {elysium.name}. Trading fees from $WHEEL fund the reward vault, which holds HYPE for the prize pool. To get started, create an Elysium-compatible wallet, fund it with HYPE, then swap for $WHEEL on an Elysium DEX. Enter that wallet address here to check eligibility and spin.</p><div className="reward-facts"><div><strong>01 <span>Hold</span></strong><p>Keep at least {giftMinimumHold ? `${giftMinimumHold} $WHEEL` : 'the configured minimum'} in an Elysium wallet. The vault checks the address’s balance.</p></div><div><strong>02 <span>Spin</span></strong><p>Eligible addresses can spin once every 10 minutes. The relay submits the spin and covers its gas.</p></div><div><strong>03 <span>Receive</span></strong><p>When a spin wins, the vault sends HYPE straight to the entered address. No wallet connection or claim transaction is needed. A spin can also land on a no-prize slice.</p></div></div></div>
       </section>
 
-      <footer className="footer shell mx-auto flex w-[min(1120px,calc(100%-64px))] items-center justify-between max-[640px]:w-[calc(100%-36px)]"><a href="#top" className="brand"><span className="brand-mark">W</span><span>$WHEEL<span className="brand-period">.</span></span></a><span>Built for the Elysium community</span><span className="mono">{elysium.name.toUpperCase()} · {elysium.id}</span></footer>
+      <footer className="footer shell mx-auto flex w-[min(1120px,calc(100%-64px))] items-center justify-between max-[640px]:w-[calc(100%-36px)]"><a href="#top" className="brand"><span className="brand-mark"><WheelLogo /></span><span>$WHEEL<span className="brand-period">.</span></span></a><span>Built for the Elysium community</span><span className="mono">{elysium.name.toUpperCase()} · {elysium.id}</span></footer>
     </main>
   )
 }
