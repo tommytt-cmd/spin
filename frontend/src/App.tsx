@@ -92,6 +92,14 @@ function friendlyError(error: unknown, fallback: string) {
   const message = error instanceof Error ? error.message.toLowerCase() : ''
   if (message.includes('user rejected') || message.includes('user denied')) return 'Request cancelled in your wallet.'
   if (message.includes('insufficient funds')) return 'Your wallet needs more HYPE to cover the transaction gas.'
+  if (message.includes('vault is paused') || message.includes('notpaused')) return 'The reward vault is paused. Please try again after it is reopened.'
+  if (message.includes('holding requirement') || message.includes('does not meet')) return 'This address does not meet the $WHEEL holding requirement.'
+  if (message.includes('already being resolved') || message.includes('pending spin')) return 'A spin for this address is already being resolved. Refresh eligibility in a moment.'
+  if (message.includes('cooldown')) return 'This address is still in its 10-minute cooldown. Refresh eligibility to see the remaining time.'
+  if (message.includes('reward pool cannot cover') || message.includes('selected prize is not currently available')) return 'The reward pool cannot cover this spin right now. Please try again after it is funded.'
+  if (message.includes('failed to fetch') || message.includes('networkerror') || message.includes('load failed')) return 'Could not reach the spin relay. Check that the relay is online, then try again.'
+  if (message.includes('execution reverted') || message.includes('rpc error') || message.includes('nonce')) return 'The relay could not submit the spin transaction. Check the relay service logs and signer balance.'
+  if (message.includes('unexpected token') || message.includes('json')) return 'The spin relay returned an invalid response. Check that the deployed relay is running the current version.'
   return fallback
 }
 
