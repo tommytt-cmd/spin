@@ -632,7 +632,7 @@ function App() {
               {oracleSubmission && oracleSubmission.winner === wallet && <button className="button-secondary check-button" onClick={() => void retryOracleSubmission()} disabled={submitting}>{submitting ? 'Submitting result…' : 'Retry oracle submission'} <span>↻</span></button>}
             </>}
             <div className="play-divider" />
-            <p className="play-fineprint">The relay submits the spin and sends any HYPE prize directly to the entered address. No wallet transaction is needed.</p>
+            {/*<p className="play-fineprint">The relay submits the spin and sends any HYPE prize directly to the entered address. No wallet transaction is needed.</p>*/}
           </div>
           <div className="wheel-card glass-card">
             <div className="wheel-topline"><span>PRIZE SELECTOR</span><span className="mono muted">8 OUTCOMES</span></div>
