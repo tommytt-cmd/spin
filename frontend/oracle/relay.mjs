@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { randomInt } from 'node:crypto'
 import {
   createPublicClient,
   createWalletClient,
@@ -27,12 +28,17 @@ const vaultAddress = process.env.GIFT_VAULT_ADDRESS
 const adapterAddress = process.env.RANDOMNESS_ADAPTER_ADDRESS
 const allowedOrigin = process.env.ORACLE_ALLOWED_ORIGIN ?? 'http://localhost:5173'
 const port = Number(process.env.PORT ?? process.env.ORACLE_PORT ?? 8787)
+const topPrizeWeight = Number(process.env.ORACLE_TOP_PRIZE_WEIGHT ?? 1)
+const otherPrizeWeight = Number(process.env.ORACLE_OTHER_PRIZE_WEIGHT ?? 20)
 
 if (!privateKey || !giftTokenAddress || !vaultAddress || !adapterAddress) {
   throw new Error('Set ORACLE_PRIVATE_KEY, GIFT_TOKEN_ADDRESS, GIFT_VAULT_ADDRESS, and RANDOMNESS_ADAPTER_ADDRESS.')
 }
 if (![giftTokenAddress, vaultAddress, adapterAddress].every(isAddress)) {
   throw new Error('GIFT_TOKEN_ADDRESS, GIFT_VAULT_ADDRESS, and RANDOMNESS_ADAPTER_ADDRESS must be valid addresses.')
+}
+if (!Number.isSafeInteger(topPrizeWeight) || topPrizeWeight < 1 || !Number.isSafeInteger(otherPrizeWeight) || otherPrizeWeight <= topPrizeWeight) {
+  throw new Error('Set ORACLE_TOP_PRIZE_WEIGHT and ORACLE_OTHER_PRIZE_WEIGHT to positive integers, with the top-prize weight lower than the other-prize weight.')
 }
 
 const account = privateKeyToAccount(privateKey)
@@ -119,7 +125,7 @@ async function resolvePending({ requestId, winner, prizeIndex }) {
   }
 }
 
-async function validateAddressSpin(accountAddress, prizeIndex) {
+async function validateAddressSpin(accountAddress) {
   const [balance, minimumHold, lastSpinAt, pending, paused, availablePoolBalance, maxPrizeAmount, block] = await Promise.all([
     publicClient.readContract({ address: configuredToken, abi: tokenAbi, functionName: 'balanceOf', args: [accountAddress] }),
     publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'minimumHold' }),
@@ -136,8 +142,23 @@ async function validateAddressSpin(accountAddress, prizeIndex) {
   const cooldown = await publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'COOLDOWN' })
   if (block.timestamp < lastSpinAt + cooldown) throw new Error('This address is still in its 10-minute cooldown.')
   if (maxPrizeAmount === 0n || availablePoolBalance < maxPrizeAmount) throw new Error('The reward pool cannot cover a spin right now.')
-  const prizeAmount = await publicClient.readContract({ address: configuredVault, abi: vaultAbi, functionName: 'prizeAmounts', args: [BigInt(prizeIndex)] })
-  if (prizeAmount > availablePoolBalance) throw new Error('The selected prize is not currently available.')
+}
+
+async function drawPrizeIndex() {
+  const prizes = await Promise.all(Array.from({ length: 8 }, (_, index) => publicClient.readContract({
+    address: configuredVault,
+    abi: vaultAbi,
+    functionName: 'prizeAmounts',
+    args: [BigInt(index)],
+  })))
+  const highestPrize = prizes.reduce((highest, amount) => amount > highest ? amount : highest, 0n)
+  const weights = prizes.map((amount) => amount === highestPrize && highestPrize > 0n ? topPrizeWeight : otherPrizeWeight)
+  const ticket = randomInt(weights.reduce((sum, weight) => sum + weight, 0))
+  let cumulativeWeight = 0
+  return weights.findIndex((weight) => {
+    cumulativeWeight += weight
+    return ticket < cumulativeWeight
+  })
 }
 
 async function readBody(request) {
@@ -170,24 +191,26 @@ const server = createServer(async (request, response) => {
 
   try {
     const body = await readBody(request)
-    if (!Number.isInteger(body.prizeIndex) || body.prizeIndex < 0 || body.prizeIndex > 7 || !isAddress(body.wallet ?? body.winner)) {
-      return sendJson(response, 400, { error: 'Invalid wallet address or prize index.' })
+    if (!isAddress(body.wallet ?? body.winner)) {
+      return sendJson(response, 400, { error: 'Invalid wallet address.' })
     }
 
     if (request.url === '/resolve') {
+      if (!Number.isInteger(body.prizeIndex) || body.prizeIndex < 0 || body.prizeIndex > 7) return sendJson(response, 400, { error: 'Invalid prize index.' })
       if (!/^\d+$/.test(String(body.requestId))) return sendJson(response, 400, { error: 'Invalid request id.' })
       const result = await resolvePending({ requestId: body.requestId, winner: body.winner, prizeIndex: body.prizeIndex })
       return sendJson(response, 200, result)
     }
 
     const accountAddress = getAddress(body.wallet)
-    await validateAddressSpin(accountAddress, body.prizeIndex)
+    await validateAddressSpin(accountAddress)
+    const prizeIndex = await drawPrizeIndex()
 
     const spinHash = await walletClient.writeContract({
       address: configuredAdapter,
       abi: adapterAbi,
       functionName: 'requestSpinFor',
-      args: [accountAddress, body.prizeIndex],
+      args: [accountAddress, prizeIndex],
     })
     const spinReceipt = await publicClient.waitForTransactionReceipt({ hash: spinHash })
     if (spinReceipt.status !== 'success') return sendJson(response, 502, { error: 'Sponsored spin transaction reverted.' })
@@ -195,10 +218,10 @@ const server = createServer(async (request, response) => {
     if (!spinEvent) return sendJson(response, 502, { error: 'Sponsored transaction emitted no spin request.' })
     const requestId = spinEvent.args.requestId.toString()
     try {
-      const result = await resolvePending({ requestId, winner: accountAddress, prizeIndex: body.prizeIndex })
+      const result = await resolvePending({ requestId, winner: accountAddress, prizeIndex })
       return sendJson(response, 200, { ...result, requestId, spinTxHash: spinHash })
     } catch (error) {
-      return sendJson(response, 202, { requestId, winner: accountAddress, prizeIndex: body.prizeIndex, spinTxHash: spinHash, error: error instanceof Error ? error.message : 'Spin result is pending oracle resolution.' })
+      return sendJson(response, 202, { requestId, winner: accountAddress, prizeIndex, spinTxHash: spinHash, error: error instanceof Error ? error.message : 'Spin result is pending oracle resolution.' })
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Oracle relay failed.'

@@ -129,10 +129,13 @@ main { position: relative; isolation: isolate; overflow: hidden; }
 .wheel-topline { color: var(--color-liquid-mist); text-align: left; }
 .wheel-topline > span:first-child { font-size: 10px; letter-spacing: .13em; }
 .wheel-stage { position: relative; display: grid; width: min(330px, 88%); aspect-ratio: 1; place-items: center; margin: 28px auto 16px; }
-.wheel { position: relative; width: 100%; height: 100%; overflow: hidden; border: 5px solid var(--color-liquid-mist); border-radius: 50%; background: repeating-conic-gradient(from 0deg, rgb(237 255 254 / 42%) 0deg 1deg, transparent 1deg 45deg), conic-gradient(from 0deg, #00605a 0deg 45deg, #014944 45deg 90deg, #02635c 90deg 135deg, #013b38 135deg 180deg, #00605a 180deg 225deg, #014944 225deg 270deg, #02635c 270deg 315deg, #013b38 315deg 360deg); transition: transform 4.2s cubic-bezier(.12,.76,.16,1); }
+.wheel { position: relative; width: 100%; height: 100%; overflow: hidden; border: 5px solid var(--color-liquid-mist); border-radius: 50%; background: repeating-conic-gradient(from 0deg, rgb(237 255 254 / 42%) 0deg 1deg, transparent 1deg 45deg), conic-gradient(from 0deg, #00605a 0deg 45deg, #014944 45deg 90deg, #02635c 90deg 135deg, #013b38 135deg 180deg, #00605a 180deg 225deg, #014944 225deg 270deg, #02635c 270deg 315deg, #013b38 315deg 360deg); transition: transform 8.2s cubic-bezier(.12,.76,.16,1), filter .35s ease; }
+.wheel-spinning { filter: drop-shadow(0 0 18px rgb(74 217 179 / 42%)); }
+.wheel-stage-spinning::before { position: absolute; inset: -9px; border: 1px dashed rgb(190 255 239 / 55%); border-radius: 50%; content: ''; animation: wheel-orbit 2.4s linear infinite; }
 .wheel::before { position: absolute; inset: 7px; border: 1px solid rgb(237 255 254 / 23%); border-radius: 50%; content: ''; }
 .wheel::after { position: absolute; z-index: 1; inset: 50% auto auto 50%; width: 1px; height: 50%; background: rgb(237 255 254 / 29%); content: ''; transform-origin: top; }
 .wheel-pointer { position: absolute; z-index: 3; top: -5px; left: 50%; width: 0; height: 0; border-left: 10px solid transparent; border-right: 10px solid transparent; border-top: 22px solid var(--color-lavender-phosphor); transform: translateX(-50%); }
+.wheel-stage-spinning .wheel-pointer { animation: pointer-tick .16s steps(2, end) infinite; }
 .wheel-labels { position: absolute; inset: 0; }
 .wheel-labels span { position: absolute; display: block; width: 86px; color: var(--color-liquid-mist); font: 500 9px/1.15 var(--mono); text-align: center; white-space: nowrap; transform: translate(-50%, -50%); }
 .wheel-center { position: absolute; z-index: 2; top: 50%; left: 50%; display: grid; width: 58px; height: 58px; place-items: center; border: 2px solid var(--color-liquid-mist); border-radius: 50%; background: var(--color-liquid-deep); color: var(--color-lavender-phosphor); transform: translate(-50%, -50%); }
@@ -247,6 +250,8 @@ main { position: relative; isolation: isolate; overflow: hidden; }
 
 @keyframes orb-drift { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-9px) rotate(3deg); } }
 @keyframes wheel-logo-spin { to { transform: rotate(360deg); } }
+@keyframes wheel-orbit { to { transform: rotate(360deg); } }
+@keyframes pointer-tick { 50% { transform: translateX(-50%) rotate(8deg); } }
 @keyframes cheer-fall { 0% { transform: translate3d(0,-20px,0) rotate(-20deg); opacity: 0; } 12% { opacity: 1; } 100% { transform: translate3d(0,430px,0) rotate(270deg); opacity: 0; } }
 @keyframes result-pop { 0% { transform: translateY(7px); opacity: 0; } 100% { transform: translateY(0); opacity: 1; } }
 @keyframes sorry-bob { 0% { transform: translateY(-8px); opacity: 0; } 100% { transform: translateY(0); opacity: 1; } }

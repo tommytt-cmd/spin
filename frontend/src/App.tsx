@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { createPublicClient, formatUnits, getAddress, http, isAddress, parseAbiItem, type Address } from 'viem'
+import { createPublicClient, decodeEventLog, formatUnits, getAddress, http, isAddress, parseAbiItem, parseEventLogs, toEventSelector, type Address, type Hex } from 'viem'
 import { elysium, elysiumRpcUrl } from './chain'
 import { giftTokenAbi, giftVaultAbi } from './contracts'
 
@@ -13,10 +13,10 @@ const giftVaultAddress = getConfiguredAddress(import.meta.env.VITE_GIFT_VAULT_AD
 const giftMinimumHold = import.meta.env.VITE_GIFT_MINIMUM_HOLD?.trim()
 const giftTotalSupply = import.meta.env.VITE_GIFT_TOTAL_SUPPLY?.trim()
 const oracleApiUrl = import.meta.env.VITE_ORACLE_API_URL?.trim()
+const claimsExplorerApiUrl = (import.meta.env.VITE_GIFT_EXPLORER_API_URL?.trim() || 'https://elyscan.fun/api/rpc').replace(/\/$/, '')
 const vaultDeployBlockText = import.meta.env.VITE_GIFT_VAULT_DEPLOY_BLOCK?.trim()
-const hypeUsdPriceText = import.meta.env.VITE_HYPE_USD_PRICE?.trim()
-const hypeUsdPrice = hypeUsdPriceText && Number.isFinite(Number(hypeUsdPriceText)) && Number(hypeUsdPriceText) > 0 ? Number(hypeUsdPriceText) : null
 const prizeClaimedEvent = parseAbiItem('event PrizeClaimed(address indexed account, uint256 amount)')
+const prizeClaimedTopic = toEventSelector(prizeClaimedEvent)
 
 type EligibilitySnapshot = {
   balance: bigint
@@ -33,7 +33,7 @@ type EligibilitySnapshot = {
 
 type PoolStatus = Pick<EligibilitySnapshot, 'poolBalance' | 'availablePoolBalance' | 'maxPrizeAmount'>
 type OracleSubmission = { requestId: string; winner: Address; prizeIndex: number }
-type ClaimRow = { account: Address; amount: bigint; timestamp: bigint }
+type ClaimRow = { account: Address; amount: bigint; timestamp: bigint; transactionHash: Hex; logIndex: number }
 
 function WheelLogo() {
   return <svg className="wheel-logo" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
@@ -51,6 +51,24 @@ function formatDuration(seconds: number) {
   const minutes = Math.floor(seconds / 60)
   const remainingSeconds = seconds % 60
   return `${minutes}m ${remainingSeconds.toString().padStart(2, '0')}s`
+}
+
+function formatTimeAgo(timestamp: bigint, nowMs: number) {
+  const elapsedSeconds = Math.max(0, Math.floor(nowMs / 1000 - Number(timestamp)))
+  const units = [
+    ['year', 31_536_000],
+    ['month', 2_592_000],
+    ['day', 86_400],
+    ['hour', 3_600],
+    ['minute', 60],
+    ['second', 1],
+  ] as const
+
+  for (const [unit, secondsPerUnit] of units) {
+    const count = Math.floor(elapsedSeconds / secondsPerUnit)
+    if (count >= 1) return `${count} ${unit}${count === 1 ? '' : 's'} ago`
+  }
+  return 'just now'
 }
 
 function formatPrize(amount: bigint) {
@@ -107,13 +125,15 @@ function friendlyError(error: unknown, fallback: string) {
   if (message.includes('already being resolved') || message.includes('pending spin')) return 'A spin for this address is already being resolved. Refresh eligibility in a moment.'
   if (message.includes('cooldown')) return 'This address is still in its 10-minute cooldown. Refresh eligibility to see the remaining time.'
   if (message.includes('reward pool cannot cover') || message.includes('selected prize is not currently available')) return 'The reward pool cannot cover this spin right now. Please try again after it is funded.'
-  if (message.includes('failed to fetch') || message.includes('networkerror') || message.includes('load failed')) return `Could not reach the spin relay at ${displayRelayUrl()}. Check the URL and relay status, then try again.`
+  if (message.includes('failed to fetch') || message.includes('networkerror') || message.includes('load failed')) return `Could not reach the relay at ${displayRelayUrl()}. Check that the URL is correct and the relay is online, then try again.`
   if (message.includes('execution reverted') || message.includes('rpc error') || message.includes('nonce')) return 'The relay could not submit the spin transaction. Check the relay service logs and signer balance.'
   if (message.includes('unexpected token') || message.includes('json')) return 'The spin relay returned an invalid response. Check that the deployed relay is running the current version.'
   return fallback
 }
 
 function App() {
+  const [claimsNow, setClaimsNow] = useState(() => Date.now())
+  const [hypeUsdPrice, setHypeUsdPrice] = useState<number | null>(null)
   const [wallet, setWallet] = useState<Address | null>(null)
   const [addressInput, setAddressInput] = useState('')
   const [snapshot, setSnapshot] = useState<EligibilitySnapshot | null>(null)
@@ -132,6 +152,40 @@ function App() {
   const [claimsError, setClaimsError] = useState('')
   const [claimsScanLimited, setClaimsScanLimited] = useState(false)
   const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setClaimsNow(Date.now()), 30_000)
+    return () => window.clearInterval(interval)
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    let controller: AbortController | undefined
+
+    const updateHypePrice = async () => {
+      controller?.abort()
+      controller = new AbortController()
+      try {
+        const response = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=hyperliquid&vs_currencies=usd', { signal: controller.signal })
+        if (!response.ok) throw new Error(`Price API returned ${response.status}`)
+        const data = await response.json() as { hyperliquid?: { usd?: number } }
+        const price = data.hyperliquid?.usd
+        if (active && typeof price === 'number' && Number.isFinite(price) && price > 0) setHypeUsdPrice(price)
+      } catch (error) {
+        if (active && !(error instanceof DOMException && error.name === 'AbortError')) {
+          console.warn('Could not update the HYPE/USD price:', error)
+        }
+      }
+    }
+
+    void updateHypePrice()
+    const interval = window.setInterval(() => void updateHypePrice(), 60_000)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+      controller?.abort()
+    }
+  }, [])
   const [oracleSubmission, setOracleSubmission] = useState<OracleSubmission | null>(() => {
     try {
       const stored = localStorage.getItem('gift-pending-oracle-submission')
@@ -223,7 +277,7 @@ function App() {
     }
   }
 
-  const refreshClaims = async () => {
+  const refreshClaims = async (payoutTxHash?: Hex) => {
     if (!giftVaultAddress) {
       setClaimRows([])
       setClaimsScanLimited(false)
@@ -239,7 +293,7 @@ function App() {
     setClaimsLoading(true)
     setClaimsError('')
     setClaimsScanLimited(false)
-    const deadline = Date.now() + 20_000
+    const deadline = Date.now() + 60_000
     try {
       const firstBlock = BigInt(vaultDeployBlockText)
       let endBlock = await withDeadline(publicClient.getBlockNumber(), deadline)
@@ -247,35 +301,83 @@ function App() {
         setClaimRows([])
         return
       }
-      // This RPC's free tier caps eth_getLogs at a 10-block inclusive range.
-      const chunkSize = 10n
-      const maxLookbackBlocks = 1000n
-      const scanStartBlock = endBlock - firstBlock + 1n > maxLookbackBlocks
-        ? endBlock - maxLookbackBlocks + 1n
-        : firstBlock
+      const maxLookbackBlocks = 1_000_000n
+      const scanStartBlock = endBlock - firstBlock + 1n > maxLookbackBlocks ? endBlock - maxLookbackBlocks + 1n : firstBlock
       setClaimsScanLimited(scanStartBlock > firstBlock)
-      const logs: Awaited<ReturnType<typeof publicClient.getLogs<typeof prizeClaimedEvent>>> = []
+      const logs: Array<ClaimRow & { blockNumber: bigint }> = []
+      let confirmedPayout: (ClaimRow & { blockNumber: bigint }) | undefined
+      if (payoutTxHash) {
+        const receipt = await withDeadline(publicClient.getTransactionReceipt({ hash: payoutTxHash }), deadline)
+        const [claimEvent] = parseEventLogs({ abi: [prizeClaimedEvent], eventName: 'PrizeClaimed', logs: receipt.logs, strict: false })
+        if (receipt.status === 'success' && claimEvent?.args.account && claimEvent.args.amount !== undefined) {
+          confirmedPayout = {
+            account: claimEvent.args.account,
+            amount: claimEvent.args.amount,
+            timestamp: 0n,
+            transactionHash: receipt.transactionHash,
+            logIndex: claimEvent.logIndex ?? 0,
+            blockNumber: receipt.blockNumber,
+          }
+        }
+      }
       while (endBlock >= scanStartBlock && logs.length < 10) {
         const ranges: Array<{ fromBlock: bigint; toBlock: bigint }> = []
-        for (let index = 0; index < 8 && endBlock >= scanStartBlock; index += 1) {
-          const fromBlock = endBlock - scanStartBlock + 1n > chunkSize ? endBlock - chunkSize + 1n : scanStartBlock
+        for (let index = 0; index < 20 && endBlock >= scanStartBlock; index += 1) {
+          const fromBlock = endBlock - scanStartBlock + 1n > 1000n ? endBlock - 999n : scanStartBlock
           ranges.push({ fromBlock, toBlock: endBlock })
           endBlock = fromBlock - 1n
         }
-        const batches = await withDeadline(Promise.all(ranges.map(({ fromBlock, toBlock }) => publicClient.getLogs({ address: giftVaultAddress, event: prizeClaimedEvent, fromBlock, toBlock }))), deadline)
-        for (const batch of batches) logs.push(...batch)
+        const requests = ranges.map(({ fromBlock, toBlock }, id) => ({
+          jsonrpc: '2.0',
+          id,
+          method: 'eth_getLogs',
+          params: [{
+            address: giftVaultAddress,
+            topics: [prizeClaimedTopic],
+            fromBlock: `0x${fromBlock.toString(16)}`,
+            toBlock: `0x${toBlock.toString(16)}`,
+          }],
+        }))
+        const response = await withDeadline(fetch(claimsExplorerApiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requests),
+        }), deadline)
+        if (!response.ok) throw new Error(`Claims history RPC returned HTTP ${response.status}.`)
+        const results = await withDeadline(response.json() as Promise<Array<{
+          error?: { message?: string }
+          result?: Array<{ address: Address; blockNumber: Hex; blockTimestamp?: Hex; data: Hex; logIndex: Hex; topics: Hex[]; transactionHash: Hex }>
+        }>>, deadline)
+        for (const item of results) {
+          if (item.error) throw new Error(item.error.message ?? 'Claims history query failed.')
+          for (const log of item.result ?? []) {
+            const decoded = decodeEventLog({ abi: [prizeClaimedEvent], data: log.data, topics: log.topics as [Hex, ...Hex[]], strict: false })
+            if (decoded.eventName !== 'PrizeClaimed' || !decoded.args.account || decoded.args.amount === undefined) continue
+            logs.push({
+              account: decoded.args.account,
+              amount: decoded.args.amount,
+              timestamp: log.blockTimestamp ? BigInt(log.blockTimestamp) : 0n,
+              transactionHash: log.transactionHash,
+              logIndex: Number(BigInt(log.logIndex)),
+              blockNumber: BigInt(log.blockNumber),
+            })
+          }
+        }
       }
-      logs.sort((a, b) => {
-        const blockOrder = (b.blockNumber ?? 0n) - (a.blockNumber ?? 0n)
-        return blockOrder === 0n ? Number((b.logIndex ?? 0) - (a.logIndex ?? 0)) : Number(blockOrder)
+      const recent: Array<ClaimRow & { blockNumber: bigint }> = logs
+      if (confirmedPayout && !recent.some((claim) => claim.transactionHash === confirmedPayout!.transactionHash && claim.logIndex === confirmedPayout!.logIndex)) recent.push(confirmedPayout)
+      recent.sort((a, b) => {
+        const blockOrder = b.blockNumber - a.blockNumber
+        return blockOrder === 0n ? b.logIndex - a.logIndex : blockOrder > 0n ? 1 : -1
       })
-      const recent = logs.slice(0, 10).filter((log) => log.args.account && log.args.amount !== undefined && log.blockNumber !== null)
+      recent.splice(10)
       const timestamps = new Map<bigint, bigint>()
-      await withDeadline(Promise.all([...new Set(recent.map((log) => log.blockNumber!))].map(async (blockNumber) => {
+      for (const claim of recent) if (claim.timestamp > 0n) timestamps.set(claim.blockNumber, claim.timestamp)
+      await withDeadline(Promise.all([...new Set(recent.filter((log) => log.timestamp === 0n).map((log) => log.blockNumber))].map(async (blockNumber) => {
         const block = await publicClient.getBlock({ blockNumber })
         timestamps.set(blockNumber, block.timestamp)
       })), deadline)
-      setClaimRows(recent.map((log) => ({ account: log.args.account!, amount: log.args.amount!, timestamp: timestamps.get(log.blockNumber!) ?? 0n })))
+      setClaimRows(recent.map((log) => ({ account: log.account, amount: log.amount, timestamp: timestamps.get(log.blockNumber) ?? 0n, transactionHash: log.transactionHash, logIndex: log.logIndex })))
     } catch (error) {
       console.error('Recent claims request failed:', error)
       setClaimsError('Could not load recent claims. The Elysium RPC may be temporarily unavailable. Try again shortly.')
@@ -343,7 +445,7 @@ function App() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(submission),
     })
-    const result = await response.json() as { resolved?: boolean; prizeAmount?: string; error?: string }
+    const result = await response.json() as { resolved?: boolean; prizeAmount?: string; payoutTxHash?: Hex; error?: string }
     if (!response.ok || !result.resolved) throw new Error(result.error ?? 'The oracle did not complete the spin payout.')
     localStorage.removeItem('gift-pending-oracle-submission')
     setOracleSubmission(null)
@@ -361,7 +463,7 @@ function App() {
         setResultPrizeAmount(amount)
         setSpinOutcome('win')
         setNotice(`${formatPrize(amount)} HYPE has been sent to ${displayAddress(wallet)}.`)
-        await refreshClaims()
+        await refreshClaims(result.payoutTxHash)
       } else {
         setSpinOutcome('miss')
         setNotice('Spin resolved. No HYPE prize was won this time.')
@@ -380,45 +482,35 @@ function App() {
     setResultPrizeAmount(null)
     const requestController = new AbortController()
     const requestTimeout = window.setTimeout(() => requestController.abort(), 45_000)
-    let requestCompleted = false
     try {
       if (!oracleApiUrl) throw new Error('VITE_ORACLE_API_URL is not configured to submit the sponsored spin.')
 
-      const randomByte = crypto.getRandomValues(new Uint8Array(1))[0]
-      const prizeIndex = randomByte % prizeCount
-
-      setWheelSpinning(true)
-      setWheelRotation((current) => {
-        const currentAngle = ((current % 360) + 360) % 360
-        const targetAngle = (360 - (prizeIndex * 45 + 22.5)) % 360
-        const extraAngle = (targetAngle - currentAngle + 360) % 360
-        return current + 360 * 6 + extraAngle
-      })
-      setNotice('Your wheel is spinning. The relay is checking eligibility and submitting the spin…')
-      const spinAnimation = new Promise((resolve) => window.setTimeout(resolve, 4300))
-      void spinAnimation.then(() => {
-        setWheelSpinning(false)
-        if (!requestCompleted) {
-          setSpinOutcome((current) => current ?? 'pending')
-          setNotice('The wheel has stopped. Waiting for the relay to confirm your result…')
-        }
-      })
+      setNotice('The relay is checking eligibility and drawing a prize…')
       const response = await fetch(`${oracleApiUrl.replace(/\/$/, '')}/spin`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ wallet, prizeIndex }),
+        body: JSON.stringify({ wallet }),
         signal: requestController.signal,
       })
       const result = await response.json() as { requestId?: string; winner?: Address; prizeIndex?: number; prizeAmount?: string; resolved?: boolean; payoutTxHash?: `0x${string}`; error?: string }
-      requestCompleted = true
-      await spinAnimation
-      setWheelSpinning(false)
       if (!response.ok && response.status !== 202) throw new Error(result.error ?? 'The sponsored spin could not be submitted.')
+      const prizeIndex = result.prizeIndex
+      if (!Number.isInteger(prizeIndex) || prizeIndex! < 0 || prizeIndex! >= prizeCount) throw new Error('The relay returned an invalid wheel result.')
+      setWheelSpinning(true)
+      setWheelRotation((current) => {
+        const currentAngle = ((current % 360) + 360) % 360
+        const targetAngle = (360 - (prizeIndex! * 45 + 22.5)) % 360
+        const extraAngle = (targetAngle - currentAngle + 360) % 360
+        return current + 360 * 9 + extraAngle
+      })
+      setNotice('The wheel is spinning. Good luck!')
+      await new Promise((resolve) => window.setTimeout(resolve, 8200))
+      setWheelSpinning(false)
       const won = BigInt(result.prizeAmount ?? '0') > 0n
       setSpinOutcome(response.status === 202 ? null : won ? 'win' : 'miss')
-      setResultPrizeAmount(wheelPrizes[prizeIndex])
+      setResultPrizeAmount(wheelPrizes[prizeIndex!])
       if (response.status === 202 && result.requestId && result.winner) {
-        const submission = { requestId: result.requestId, winner: result.winner, prizeIndex }
+        const submission = { requestId: result.requestId, winner: result.winner, prizeIndex: prizeIndex! }
         localStorage.setItem('gift-pending-oracle-submission', JSON.stringify(submission))
         setOracleSubmission(submission)
         setSpinOutcome('pending')
@@ -427,18 +519,17 @@ function App() {
         setNotice(won ? `Congratulations! ${formatPrize(BigInt(result.prizeAmount ?? '0'))} HYPE has been sent to ${displayAddress(wallet)}.` : 'No prize this time. This address can spin again in 10 minutes.')
         localStorage.removeItem('gift-pending-oracle-submission')
         setOracleSubmission(null)
-        if (won) void refreshClaims()
+        if (won) void refreshClaims(result.payoutTxHash)
       }
       void checkEligibility(wallet, true)
     } catch (error) {
-      requestCompleted = true
       setWheelSpinning(false)
       setSpinOutcome('error')
       setSnapshot(null)
       if (requestController.signal.aborted) {
         setNotice(`The relay at ${displayRelayUrl()} took too long to respond. Refresh eligibility before trying again; the request may still be processing.`)
       } else {
-        setNotice(friendlyError(error, 'The spin could not be completed. Refresh eligibility before trying again.'))
+        setNotice(friendlyError(error, `${error}The spin could not be completed. Refresh eligibility before trying again.`))
       }
       void checkEligibility(wallet, true)
     } finally {
@@ -545,7 +636,7 @@ function App() {
           </div>
           <div className="wheel-card glass-card">
             <div className="wheel-topline"><span>PRIZE SELECTOR</span><span className="mono muted">8 OUTCOMES</span></div>
-            <div className="wheel-stage"><div className="wheel-pointer" /> <div className={`wheel${wheelSpinning ? ' wheel-spinning' : ''}`} style={{ transform: `rotate(${wheelRotation}deg)` }}><div className="wheel-labels">{wheelPrizes.map((amount, i) => { const angle = (i * 45 + 22.5) * Math.PI / 180; let textAngle = i * 45 - 67.5; if (textAngle > 90) textAngle -= 180; if (textAngle <= -90) textAngle += 180; return <span key={`slice-${i}`} style={{ left: `${50 + Math.sin(angle) * 34}%`, top: `${50 - Math.cos(angle) * 34}%`, transform: `translate(-50%, -50%) rotate(${textAngle}deg)` }}>{amount === 0n ? retryLabels[(i - 1) % retryLabels.length] : `${formatPrize(amount)} HYPE`}</span> })}</div><div className="wheel-center"><WheelLogo /></div></div>{spinOutcome === 'win' && <div className="celebration-bubbles" aria-hidden="true">{Array.from({ length: 18 }, (_, i) => <span key={`cheer-${i}`} className="cheer-bubble" style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 6) * 0.11}s` }}>{['🎉', 'HYPE', '🎊', '$'][i % 4]}</span>)}</div>}</div>
+            <div className={`wheel-stage${wheelSpinning ? ' wheel-stage-spinning' : ''}`}><div className="wheel-pointer" /> <div className={`wheel${wheelSpinning ? ' wheel-spinning' : ''}`} style={{ transform: `rotate(${wheelRotation}deg)` }}><div className="wheel-labels">{wheelPrizes.map((amount, i) => { const angle = (i * 45 + 22.5) * Math.PI / 180; let textAngle = i * 45 - 67.5; if (textAngle > 90) textAngle -= 180; if (textAngle <= -90) textAngle += 180; return <span key={`slice-${i}`} style={{ left: `${50 + Math.sin(angle) * 34}%`, top: `${50 - Math.cos(angle) * 34}%`, transform: `translate(-50%, -50%) rotate(${textAngle}deg)` }}>{amount === 0n ? retryLabels[(i - 1) % retryLabels.length] : `${formatPrize(amount)} HYPE`}</span> })}</div><div className="wheel-center"><WheelLogo /></div></div>{spinOutcome === 'win' && <div className="celebration-bubbles" aria-hidden="true">{Array.from({ length: 18 }, (_, i) => <span key={`cheer-${i}`} className="cheer-bubble" style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 6) * 0.11}s` }}>{['🎉', 'HYPE', '🎊', '$'][i % 4]}</span>)}</div>}</div>
             <p className="wheel-caption">Eight slices. One lucky moment.</p>
             <button className="button-primary spin-button spin-card-button" onClick={() => void spin()} disabled={!canSpin || submitting}>{submitting ? wheelSpinning ? 'Spinning…' : 'Resolving…' : snapshot?.pending ? 'Spin resolving…' : snapshot && snapshot.remainingSeconds > 0 ? `Available in ${formatDuration(snapshot.remainingSeconds)}` : 'Spin the wheel'} <span>→</span></button>
           </div>
@@ -557,12 +648,12 @@ function App() {
       <section className="claims-section shell mx-auto w-[min(1120px,calc(100%-64px))] max-[640px]:w-[calc(100%-36px)]" id="claims">
         <div className="section-heading claims-heading"><div><p className="section-kicker">COMMUNITY REWARDS</p><h2>Recent <span className="gradient-text">claims.</span></h2></div><button className="claims-refresh" type="button" onClick={() => void refreshClaims()} disabled={claimsLoading}>{claimsLoading ? 'Loading…' : 'Refresh claims ↻'}</button></div>
         <div className="claims-card glass-card">
-          <div className="claims-caption"><span>Successful vault payouts</span>{/*<span>{hypeUsdPrice ? `USD estimate · 1 HYPE = $${hypeUsdPrice.toLocaleString()}` : 'USD estimate not configured'}</span>*/}</div>
+          <div className="claims-caption"><span>Successful vault payouts</span><span>{hypeUsdPrice === null ? 'USD estimate unavailable' : `USD estimate · 1 HYPE ≈ $${hypeUsdPrice.toLocaleString(undefined, { maximumFractionDigits: 4 })}`}</span></div>
           <div className="claims-scroll"><table className="claims-table"><thead><tr><th>Wallet</th><th>Amount</th><th>USD value</th><th>Claimed</th></tr></thead><tbody>
             {claimRows.map((claim, index) => {
               const hypeAmount = Number(formatUnits(claim.amount, 18))
               const usdValue = hypeUsdPrice === null ? null : hypeAmount * hypeUsdPrice
-              return <tr key={`${claim.account}-${claim.timestamp}-${index}`}><td><a className="claim-address mono" href={`${elysium.blockExplorers.default.url}/address/${claim.account}`} target="_blank" rel="noreferrer" title={claim.account}>{displayAddress(claim.account)} <span>↗</span></a></td><td>{formatPrize(claim.amount)} HYPE</td><td>{usdValue === null ? '—' : `$${usdValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`}</td><td>{new Date(Number(claim.timestamp) * 1000).toLocaleString()}</td></tr>
+              return <tr key={`${claim.account}-${claim.timestamp}-${index}`}><td><a className="claim-address mono" href={`${elysium.blockExplorers.default.url}/address/${claim.account}`} target="_blank" rel="noreferrer" title={claim.account}>{displayAddress(claim.account)} <span>↗</span></a></td><td>{formatPrize(claim.amount)} HYPE</td><td>{usdValue === null ? '—' : `$${usdValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`}</td><td title={new Date(Number(claim.timestamp) * 1000).toLocaleString()}>{formatTimeAgo(claim.timestamp, claimsNow)}</td></tr>
             })}
           </tbody></table></div>
           {claimsLoading && claimRows.length === 0 && <p className="claims-message">Loading recent claims from the vault…</p>}
