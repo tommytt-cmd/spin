@@ -1,0 +1,11 @@
+.atmosphere{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+.candleGlow{position:absolute;inset:-15%;background:radial-gradient(ellipse at 10% 54%,#f5a13336,transparent 32%),radial-gradient(ellipse at 88% 25%,#ffba4c29,transparent 34%);mix-blend-mode:screen;animation:candleFlicker 4.7s ease-in-out infinite alternate}
+.windowLight{position:absolute;inset:-25%;background:linear-gradient(117deg,transparent 40%,#f4d08b0a 47%,#f8d58a14 50%,transparent 60%);transform-origin:top right;animation:lightSway 19s ease-in-out infinite alternate}
+.dust,.ember{position:absolute;left:var(--left);top:var(--top);width:var(--size);height:var(--size);border-radius:50%;opacity:0;animation:floatUp var(--duration) var(--delay) linear infinite}
+.dust{background:#f6d99c;box-shadow:0 0 5px #eccc8270}
+.ember{background:#ffbf65;box-shadow:0 0 7px #f69b3c,0 0 14px #e57d3550;animation-name:emberRise}
+@keyframes floatUp{0%{opacity:0;transform:translate(0,60px)}20%{opacity:.35}75%{opacity:.25}100%{opacity:0;transform:translate(var(--drift),-160px)}}
+@keyframes emberRise{0%{opacity:0;transform:translate(0,110px) scale(.5)}15%{opacity:.65}55%{opacity:.35}100%{opacity:0;transform:translate(var(--drift),-220px) scale(.2)}}
+@keyframes candleFlicker{0%,100%{opacity:.45}18%{opacity:.75}32%{opacity:.5}49%{opacity:.85}67%{opacity:.6}85%{opacity:.95}}
+@keyframes lightSway{from{opacity:.3;transform:rotate(-4deg) translateX(-15px)}to{opacity:.7;transform:rotate(4deg) translateX(15px)}}
+@media(prefers-reduced-motion:reduce){.atmosphere{display:none}}

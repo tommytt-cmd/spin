@@ -1,18 +1,24 @@
-.claimsSection{width:100%;padding:56px max(24px,calc((100% - 1120px)/2));background:radial-gradient(ellipse at top,#51412b35,transparent 75%),#171d19;border-top:1px solid #8b70434d;font-weight:400;color:#bcbeb0}
-.claimsSection :global(.claims-heading){display:flex;justify-content:space-between;align-items:center;gap:20px;margin-bottom:24px}
-.claimsSection :global(.section-kicker){font-size:11px;letter-spacing:.15em;color:#bba475;margin:0 0 12px}
-.claimsSection h2{font:400 clamp(30px,4vw,44px) Georgia,serif;color:#f3dfac;margin:0}
-.claimsSection button{background:#334538;border:1px solid #a08045;border-radius:5px;padding:10px 14px;color:#f0dfb6;cursor:pointer;font:inherit;font-size:13px}
-.claimsSection button:disabled{opacity:.6;cursor:wait}
-.claimsSection :global(.claims-card){border:1px solid #8b704359;background:#242a21a6;border-radius:8px;overflow:hidden}
-.claimsSection :global(.claims-caption){display:flex;justify-content:space-between;gap:16px;padding:18px 22px;font-size:12px;border-bottom:1px solid #8b704340;line-height:1.5}
-.claimsSection :global(.claims-scroll){overflow-x:auto}
+.claimsSection{position:relative;width:100%;padding:56px max(24px,calc((100% - 1080px)/2)) 64px;color:#e9d6aa;font-family:Georgia,'Times New Roman',serif;font-weight:400;background:linear-gradient(#151812c9,#16160fe8),url('./assets/tavern-background.png') center 85%/cover;border-top:8px solid #51351e;box-shadow:inset 0 3px #aa7b40,inset 0 12px 24px #0008}
+.claimsSection :global(.claims-heading){display:flex;justify-content:space-between;align-items:center;gap:20px;margin-bottom:26px}
+.claimsSection :global(.section-kicker){font:700 10px Arial,sans-serif;letter-spacing:.22em;color:#c2a36b;margin:0 0 10px}
+.claimsSection h2{font-size:clamp(30px,4vw,42px);font-weight:400;color:#f0d89b;margin:0;text-shadow:0 2px 2px #000}
+.claimsSection button{position:relative;background:linear-gradient(#805930,#54361e);border:2px solid #b38d51;border-radius:4px;padding:11px 18px;color:#f9e9bf;cursor:pointer;font:700 12px Georgia,serif;box-shadow:inset 0 0 0 2px #422b1b,0 3px 0 #241c13;text-shadow:0 1px #281d13}
+.claimsSection button:hover:not(:disabled){filter:brightness(1.15)}.claimsSection button:focus-visible{outline:2px solid #ffe7aa;outline-offset:4px}.claimsSection button:disabled{opacity:.65;cursor:wait}
+.claimsSection :global(.claims-card){position:relative;border:12px solid #73502b;border-radius:5px;background:radial-gradient(ellipse at 30% 15%,#fff3ca80,transparent 65%),linear-gradient(90deg,#c6a66b,#efdeb0 6%,#e5ce98 94%,#b8985f);box-shadow:0 0 0 2px #bc9152,0 0 0 5px #382718,inset 0 0 24px #8c622e66,0 14px 35px #0008;color:#503a24;overflow:hidden}
+.claimsSection :global(.claims-card)::before{content:'◆';display:block;height:26px;line-height:26px;text-align:center;color:#987039;font-size:12px;border-bottom:1px solid #9f7b4240;background:linear-gradient(90deg,transparent,#ab834026,transparent)}
+.claimsSection :global(.claims-caption){display:flex;justify-content:space-between;gap:16px;padding:18px 24px;font-size:12px;border-bottom:2px solid #9d774c66;line-height:1.6;color:#795b35;font-style:italic}
+.claimsSection :global(.claims-caption)>span:first-child{font-weight:700;color:#513820}
+.claimsSection :global(.claims-scroll){overflow-x:auto;scrollbar-width:thin;scrollbar-color:#91703e #ddc38e}
 .claimsSection table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}
-.claimsSection th{font-size:11px;letter-spacing:.08em;color:#bba475;font-weight:700;text-transform:uppercase}
-.claimsSection td{font-size:13px;color:#e2dfce}
-.claimsSection th,.claimsSection td{padding:16px 22px;border-bottom:1px solid #8b704329}
+.claimsSection th{font-size:11px;letter-spacing:.1em;color:#78562e;font-weight:700;text-transform:uppercase;background:#9d713012}
+.claimsSection td{font-size:14px;color:#513820}
+.claimsSection th,.claimsSection td{padding:17px 24px;border-bottom:1px solid #a2814b4d}
+.claimsSection tbody tr:nth-child(even){background:#9f772214}
+.claimsSection tbody tr:hover{background:#fff2c033}
 .claimsSection tbody tr:last-child td{border-bottom:0}
-.claimsSection a{color:#edcc7d;text-decoration:none}
+.claimsSection td:nth-child(2){font-weight:700;color:#6a471c}
+.claimsSection a{color:#3b5c52;text-decoration:none;font-family:Georgia,serif;font-weight:700}
 .claimsSection a:hover{text-decoration:underline}
-.claimsSection :global(.claims-message){padding:24px 22px;margin:0;font-size:13px;line-height:1.6}
-@media(max-width:767px){.claimsSection{padding:36px 24px}.claimsSection :global(.claims-caption){flex-direction:column;gap:4px}.claimsSection th,.claimsSection td{padding:14px 16px}.claimsSection button{white-space:nowrap;font-size:11px;padding:9px}}
+.claimsSection :global(.claims-message){padding:30px 24px;margin:0;font-size:14px;line-height:1.7;color:#6e5130;font-style:italic}
+.ledgerFoot{margin:20px 0 0;text-align:center;color:#bba073;font-size:12px;font-style:italic;letter-spacing:.02em}
+@media(max-width:767px){.claimsSection{padding:36px 20px 40px}.claimsSection :global(.claims-heading){gap:12px}.claimsSection :global(.claims-caption){flex-direction:column;gap:5px;padding:16px}.claimsSection :global(.claims-card){border-width:8px}.claimsSection th,.claimsSection td{padding:15px 16px}.claimsSection button{white-space:nowrap;font-size:11px;padding:10px}.claimsSection h2{font-size:30px}.claimsSection :global(.section-kicker){font-size:9px;letter-spacing:.14em}}

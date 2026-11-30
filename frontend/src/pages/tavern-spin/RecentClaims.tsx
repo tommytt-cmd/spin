@@ -181,7 +181,7 @@ export default function RecentClaims({refreshVersion}:{refreshVersion:number}){
       setClaimRows(recent.map((log) => ({ account: log.account, amount: log.amount, timestamp: timestamps.get(log.blockNumber) ?? 0n, transactionHash: log.transactionHash, logIndex: log.logIndex })))
     } catch (error) {
       console.error('Recent claims request failed:', error)
-      setClaimsError('Could not load recent claims. The Elysium RPC may be temporarily unavailable. Try again shortly.')
+      setClaimsError('Could not load recent claims.')
     } finally {
       loading.current=false
       setClaimsLoading(false)
@@ -192,9 +192,8 @@ export default function RecentClaims({refreshVersion}:{refreshVersion:number}){
  useEffect(()=>{void refreshClaims()},[refreshVersion])
  useEffect(()=>{const t=setInterval(()=>setClaimsNow(Date.now()),30000);return()=>clearInterval(t)},[])
  return (      <section className={s.claimsSection} id="claims">
-        <div className="section-heading claims-heading"><div><p className="section-kicker">COMMUNITY REWARDS</p><h2>Recent <span className="gradient-text">claims.</span></h2></div><button className="claims-refresh" type="button" onClick={() => void refreshClaims()} disabled={claimsLoading}>{claimsLoading ? 'Loading…' : 'Refresh claims ↻'}</button></div>
+        <div className="section-heading claims-heading"><div><p className="section-kicker">THE TAVERN LEDGER</p><h2>Recent <span className="gradient-text">claims.</span></h2></div><button className="claims-refresh" type="button" onClick={() => void refreshClaims()} disabled={claimsLoading}>{claimsLoading ? 'Loading…' : 'Refresh claims ↻'}</button></div>
         <div className="claims-card glass-card">
-          <div className="claims-caption"><span>Successful vault payouts</span><span>{hypeUsdPrice === null ? 'USD estimate unavailable' : `USD estimate · 1 HYPE ≈ $${hypeUsdPrice.toLocaleString(undefined, { maximumFractionDigits: 4 })}`}</span></div>
           <div className="claims-scroll"><table className="claims-table"><thead><tr><th>Wallet</th><th>Amount</th><th>USD value</th><th>Claimed</th></tr></thead><tbody>
             {claimRows.map((claim, index) => {
               const hypeAmount = Number(formatUnits(claim.amount, 18))
@@ -206,6 +205,7 @@ export default function RecentClaims({refreshVersion}:{refreshVersion:number}){
           {!claimsLoading && !claimsError && claimRows.length === 0 && <p className="claims-message">{claimsScanLimited ? 'No claims found in the recent scan window.' : 'No claims have been recorded yet.'}</p>}
           {claimsError && <p className="claims-message">{claimsError}</p>}
         </div>
+        <p className={s.ledgerFoot}>Recorded in the ledger · Verified vault payouts</p>
       </section>
 
 )
