@@ -43,14 +43,30 @@ export function useTavernWheel(){
  },[wallet])
  useEffect(()=>{revision.current++;setSnapshot(null);void refresh();const t=setInterval(()=>void refresh(),15000);return()=>{revision.current++;clearInterval(t)}},[refresh])
  const remaining=snapshot?Math.max(0,Math.ceil((snapshot.endsAt-now)/1000)):0
- const reason=!wallet?'Enter an Elysium address.':!relay?'Spin relay is not configured.':!snapshot?'Check address eligibility.':snapshot.paused?'The reward vault is paused.':snapshot.pending?'A spin is awaiting settlement.':snapshot.balance<snapshot.minimum?'This address needs more $WHEEL.':remaining?`Next spin in ${duration(remaining)}.`:snapshot.max===0n?'Prize table is not configured.':snapshot.available<snapshot.max?'The pool cannot cover the largest prize.':'Ready to spin · once every 10 minutes.'
+ const awaitingSettlement=!!wallet&&(snapshot?.pending===true||pending?.winner===wallet)
+ const reason=!wallet?'Enter an Elysium address.':!relay?'Spin relay is not configured.':!snapshot?'Check address eligibility.':snapshot.paused?'The reward vault is paused.':awaitingSettlement?'A spin is awaiting settlement.':snapshot.balance<snapshot.minimum?'This address needs more $WHEEL.':remaining?`Next spin in ${duration(remaining)}.`:snapshot.max===0n?'Prize table is not configured.':snapshot.available<snapshot.max?'The pool cannot cover the largest prize.':'Ready to spin · once every 10 minutes.'
  const canSpin=!!wallet&&!!relay&&!!snapshot&&!snapshot.paused&&!snapshot.pending&&snapshot.balance>=snapshot.minimum&&!remaining&&snapshot.max>0n&&snapshot.available>=snapshot.max&&!(pending?.winner===wallet)
  async function submit(retry=false){
-  if(locked.current||!wallet||!relay||(!retry&&!canSpin)||retry&&pending?.winner!==wallet)return
+  if(locked.current||!wallet||!relay||(!retry&&!canSpin)||retry&&!awaitingSettlement)return
   locked.current=true;setOutcome(null);setBusy(true);setMessage(retry?'Completing your reward. Please wait…':'Preparing your spin…')
   const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),45000)
   try{
-   const response=await fetch(`${relay}/${retry?'resolve':'spin'}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(retry?pending:{wallet}),signal:controller.signal})
+   let submission=pending?.winner===wallet?pending:null
+   if(retry&&!submission){
+    if(!vault)throw new Error('Vault unavailable')
+    const deploy=import.meta.env.VITE_GIFT_VAULT_DEPLOY_BLOCK?.trim()
+    const logs=await client.getLogs({address:vault,event:giftVaultAbi[0],args:{account:wallet},fromBlock:deploy&&/^\d+$/.test(deploy)?BigInt(deploy):0n,toBlock:'latest'})
+    const request=logs[logs.length-1]?.args.requestId
+    if(request===undefined)throw new Error('Pending request unavailable')
+    const [owner,index]=await Promise.all([
+     client.readContract({address:vault,abi:[{type:'function',name:'requesterById',stateMutability:'view',inputs:[{name:'requestId',type:'uint256'}],outputs:[{name:'account',type:'address'}]}] as const,functionName:'requesterById',args:[request]}),
+     client.readContract({address:vault,abi:giftVaultAbi,functionName:'requestedPrizeIndex',args:[request]}),
+    ])
+    if(getAddress(owner)!==wallet)throw new Error('Pending request unavailable')
+    submission={requestId:request.toString(),winner:wallet,prizeIndex:index}
+    localStorage.setItem(pendingKey,JSON.stringify(submission));setPending(submission)
+   }
+   const response=await fetch(`${relay}/${retry?'resolve':'spin'}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(retry?submission:{wallet}),signal:controller.signal})
    const result=await response.json()
    if(!response.ok&&response.status!==202)throw new Error(result.error||'The relay could not complete this spin.')
    if(!retry){
@@ -70,5 +86,5 @@ export function useTavernWheel(){
    setMessage(won>0n?`${amount(won)} HYPE sent to ${wallet.slice(0,6)}…${wallet.slice(-4)}.`:'No prize this time. Try again in 10 minutes.')
   }catch(error){setOutcome('error');setMessage(friendlySpinError(error,controller.signal.aborted))}finally{clearTimeout(timeout);setSpinning(false);setBusy(false);locked.current=false;void refresh()}
  }
- return {outcome,claimsVersion,address,setAddress,snapshot,prizes,rotation,busy,spinning,checking,message,setMessage,remaining,reason,canSpin,refresh,submit,canRetry:!!wallet&&pending?.winner===wallet}
+ return {awaitingSettlement,outcome,claimsVersion,address,setAddress,snapshot,prizes,rotation,busy,spinning,checking,message,setMessage,remaining,reason,canSpin,refresh,submit,canRetry:!!wallet&&pending?.winner===wallet}
 }
