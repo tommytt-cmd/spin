@@ -1,3 +1,4 @@
+import { friendlySpinError } from './spinMessages'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPublicClient, formatUnits, getAddress, http, isAddress, type Address } from 'viem'
 import { elysium, elysiumRpcUrl } from '../../chain'
@@ -14,6 +15,11 @@ export const amount = (value: bigint) => formatUnits(value, 18).replace(/(\.\d*?
 export const duration = (seconds: number) => `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`
 export function useTavernWheel(){
  const [address,setAddress]=useState(''),[snapshot,setSnapshot]=useState<Snapshot|null>(null),[prizes,setPrizes]=useState<bigint[]>([]),[rotation,setRotation]=useState(0),[busy,setBusy]=useState(false),[spinning,setSpinning]=useState(false),[checking,setChecking]=useState(false),[message,setMessage]=useState(''),[pending,setPending]=useState<Pending|null>(null),[now,setNow]=useState(Date.now())
+ useEffect(()=>{
+  if(!message)return
+  const timer=setTimeout(()=>setMessage(''),6000)
+  return()=>clearTimeout(timer)
+ },[message])
  const [claimsVersion,setClaimsVersion]=useState(0)
  const [outcome,setOutcome]=useState<'win'|'miss'|'pending'|'error'|null>(null)
  const locked=useRef(false),revision=useRef(0)
@@ -40,7 +46,7 @@ export function useTavernWheel(){
  const canSpin=!!wallet&&!!relay&&!!snapshot&&!snapshot.paused&&!snapshot.pending&&snapshot.balance>=snapshot.minimum&&!remaining&&snapshot.max>0n&&snapshot.available>=snapshot.max&&!(pending?.winner===wallet)
  async function submit(retry=false){
   if(locked.current||!wallet||!relay||(!retry&&!canSpin)||retry&&pending?.winner!==wallet)return
-  locked.current=true;setOutcome(null);setBusy(true);setMessage('The relay is checking your spin…')
+  locked.current=true;setOutcome(null);setBusy(true);setMessage(retry?'Completing your reward. Please wait…':'Preparing your spin…')
   const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),45000)
   try{
    const response=await fetch(`${relay}/${retry?'resolve':'spin'}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(retry?pending:{wallet}),signal:controller.signal})
@@ -52,7 +58,7 @@ export function useTavernWheel(){
      if(!/^\d+$/.test(String(result.requestId))||!isAddress(result.winner)||getAddress(result.winner)!==wallet)throw new Error('Invalid pending settlement from relay.')
      const p={requestId:String(result.requestId),winner:wallet,prizeIndex:result.prizeIndex};localStorage.setItem(pendingKey,JSON.stringify(p));setPending(p)
     }
-    setSpinning(true);setRotation(current=>current+3240+((360-result.prizeIndex*45-current%360)%360+360)%360)
+    setMessage('The wheel is spinning. Good luck!');setSpinning(true);setRotation(current=>current+3240+((360-result.prizeIndex*45-current%360)%360+360)%360)
     await new Promise(resolve=>setTimeout(resolve,8200));setSpinning(false)
    }
    if(response.status===202||retry&&!result.resolved){setOutcome('pending');setMessage('Settlement pending. Retry settlement shortly.');return}
@@ -61,7 +67,7 @@ export function useTavernWheel(){
    localStorage.removeItem(pendingKey);setPending(null)
    if(won>0n)setClaimsVersion(v=>v+1)
    setMessage(won>0n?`${amount(won)} HYPE sent to ${wallet.slice(0,6)}…${wallet.slice(-4)}.`:'No prize this time. Try again in 10 minutes.')
-  }catch(error){setOutcome('error');setMessage(controller.signal.aborted?'Relay timed out. Refresh eligibility before retrying; the spin may still be processing.':error instanceof Error?error.message:'Spin failed. Refresh eligibility.')}finally{clearTimeout(timeout);setSpinning(false);setBusy(false);locked.current=false;void refresh()}
+  }catch(error){setOutcome('error');setMessage(friendlySpinError(error,controller.signal.aborted))}finally{clearTimeout(timeout);setSpinning(false);setBusy(false);locked.current=false;void refresh()}
  }
  return {outcome,claimsVersion,address,setAddress,snapshot,prizes,rotation,busy,spinning,checking,message,setMessage,remaining,reason,canSpin,refresh,submit,canRetry:!!wallet&&pending?.winner===wallet}
 }

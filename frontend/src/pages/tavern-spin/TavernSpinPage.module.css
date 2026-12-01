@@ -133,3 +133,4 @@
 .help{display:grid;place-items:center;padding:0}
 .helpLabel{left:50%;transform:translateX(-50%);width:76px;text-align:center}
 @media(max-width:767px){.help{left:6%}.helpLabel{left:50%;transform:translateX(-50%);width:70px}}
+

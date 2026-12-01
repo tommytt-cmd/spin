@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { amount } from './useTavernWheel'
 export function GameIcon({ kind }: { kind: string }) {
   return <svg viewBox="0 0 64 64" aria-hidden="true">
@@ -22,9 +23,37 @@ export function GameIcon({ kind }: { kind: string }) {
 const slots = Array.from({length:8},(_,i)=>i)
 const point=(r:number,a:number)=>[200+r*Math.cos(a*Math.PI/180),200+r*Math.sin(a*Math.PI/180)]
 export default function PrizeWheel({rotation,prizes}:{rotation:number;prizes:bigint[]}) {
+ const rotor=useRef<SVGGElement>(null)
+ const pointer=useRef<SVGGElement>(null)
+ useEffect(()=>{
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return
+  let frame=0,previous=performance.now(),deflection=0,velocity=0
+  const started=previous
+  function tick(time:number){
+   const dt=Math.min((time-previous)/1000,.032);previous=time
+   if(!rotor.current||!pointer.current)return
+   // Read the rendered rotor, including its actual CSS easing and deceleration.
+   const matrix=new DOMMatrixReadOnly(getComputedStyle(rotor.current).transform)
+   const degrees=Math.atan2(matrix.b,matrix.a)*180/Math.PI
+   // Pins lie on segment boundaries: 22.5 degrees from each prize center.
+   const distance=((degrees%45)+45)%45-22.5
+   if(Math.abs(distance)<6){
+    const pushed=-21*Math.sin((distance+6)/12*Math.PI)
+    if(pushed<deflection){deflection=pushed;velocity=-30}
+   }
+   // Once the pin clears, the pointer springs back with a small damped rebound.
+   velocity+=(-380*deflection-25*velocity)*dt
+   deflection+=velocity*dt
+   pointer.current.setAttribute('transform',`rotate(${deflection} 20 5)`)
+   if(time-started<9000||Math.abs(deflection)>.05||Math.abs(velocity)>.05)frame=requestAnimationFrame(tick)
+   else pointer.current.setAttribute('transform','rotate(0 20 5)')
+  }
+  frame=requestAnimationFrame(tick)
+  return()=>{cancelAnimationFrame(frame);pointer.current?.setAttribute('transform','rotate(0 20 5)')}
+ },[rotation])
  return <svg viewBox="0 0 400 430" role="img" aria-label="Eight prize wooden fortune wheel">
  <defs><linearGradient id="wood" x2="1" y2="1"><stop stopColor="#ba7131"/><stop offset=".45" stopColor="#77421f"/><stop offset="1" stopColor="#b47736"/></linearGradient><linearGradient id="hub"><stop stopColor="#955020"/><stop offset="1" stopColor="#713e1d"/></linearGradient></defs>
- <g style={{transform:`rotate(${rotation}deg)`,transformOrigin:'200px 200px',transition:'transform 8.2s cubic-bezier(.12,.65,.13,1)'}}>
+ <g ref={rotor} style={{transform:`rotate(${rotation}deg)`,transformOrigin:'200px 200px',transition:'transform 8.2s cubic-bezier(.12,.65,.13,1)'}}>
  <circle cx="200" cy="207" r="188" fill="#38271a"/><path d={Array.from({length:32},(_,i)=>`${i?'L':'M'}${point(188,i*11.25).join(' ')}`).join(' ')+'Z'} fill="url(#wood)" stroke="#57301c" strokeWidth="7"/>
  {Array.from({length:24},(_,i)=>{const a=i*15;return <path key={i} d={`M${point(173,a)} L${point(188,a)}`} stroke={i%2?'#d2944b':'#522e19'} strokeWidth="3"/>})}
  <circle cx="200" cy="200" r="169" fill="#312b20" stroke="#d0aa62" strokeWidth="4"/>
@@ -33,5 +62,9 @@ export default function PrizeWheel({rotation,prizes}:{rotation:number;prizes:big
  <circle cx="200" cy="200" r="98" fill="#51361c" stroke="#ac7839" strokeWidth="5"/><path d="M200 108 241 116 273 145 290 188 286 231 262 267 223 288 180 289 140 267 115 231 111 187 128 147 160 119Z" fill="url(#hub)" stroke="#30291d" strokeWidth="6"/>
  <path d="M161 120v162m40-173v178m42-166v158" stroke="#492e1b" strokeWidth="2" opacity=".7"/><path d="M166 122v156m38-165v170" stroke="#c0803c" opacity=".4"/>
  <path d="m178 184 9-13 22-5 16 14 6 23-13 18-23 3-17-16Z" fill="#302e25" transform="translate(3 6)"/><path d="m176 181 11-13 20-4 15 13 6 23-14 17-22 2-15-15Z" fill="#8fb6b6" stroke="#b8d2c6" strokeWidth="2"/><path d="m207 164 15 13 6 23-14 17-9-24Z" fill="#688a8d"/><circle cx="201" cy="188" r="9" fill="#aacac8"/><path d="m197 184 8 8m0-8-8 8" stroke="#638d91" strokeWidth="2"/>
- </g></svg>
+ </g>
+ <g transform="translate(180 -35)" aria-hidden="true"><g ref={pointer}>
+ <path d="M20 2 37 33 20 78 3 33Z" fill="#6c959b" stroke="#b7beb0" strokeWidth="2"/>
+ <path d="M20 2v76L3 33Z" fill="#8eb2b2"/><path d="m20 2 17 31-10 9Z" fill="#487981"/>
+ </g></g></svg>
 }
