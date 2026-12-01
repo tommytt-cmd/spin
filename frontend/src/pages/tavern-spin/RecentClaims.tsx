@@ -193,12 +193,12 @@ export default function RecentClaims({refreshVersion}:{refreshVersion:number}){
  useEffect(()=>{const t=setInterval(()=>setClaimsNow(Date.now()),30000);return()=>clearInterval(t)},[])
  return (      <section className={s.claimsSection} id="claims">
         <div className="section-heading claims-heading"><div><p className="section-kicker">THE TAVERN LEDGER</p><h2>Recent <span className="gradient-text">claims.</span></h2></div><button className="claims-refresh" type="button" onClick={() => void refreshClaims()} disabled={claimsLoading}>{claimsLoading ? 'Loading…' : 'Refresh claims ↻'}</button></div>
-        <div className="claims-card glass-card">
+        <div className="claims-card">
           <div className="claims-scroll"><table className="claims-table"><thead><tr><th>Wallet</th><th>Amount</th><th>USD value</th><th>Claimed</th></tr></thead><tbody>
-            {claimRows.map((claim, index) => {
+            {claimRows.map((claim) => {
               const hypeAmount = Number(formatUnits(claim.amount, 18))
               const usdValue = hypeUsdPrice === null ? null : hypeAmount * hypeUsdPrice
-              return <tr key={`${claim.account}-${claim.timestamp}-${index}`}><td><a className="claim-address mono" href={`${elysium.blockExplorers.default.url}/address/${claim.account}`} target="_blank" rel="noreferrer" title={claim.account}>{displayAddress(claim.account)} <span>↗</span></a></td><td>{amount(claim.amount)} HYPE</td><td>{usdValue === null ? '—' : `$${usdValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`}</td><td title={new Date(Number(claim.timestamp) * 1000).toLocaleString()}>{formatTimeAgo(claim.timestamp, claimsNow)}</td></tr>
+              return <tr key={`${claim.transactionHash}-${claim.logIndex}`}><td><a className="claim-address mono" href={`${elysium.blockExplorers.default.url}/address/${claim.account}`} target="_blank" rel="noreferrer" title={claim.account}>{displayAddress(claim.account)} <span>↗</span></a></td><td>{amount(claim.amount)} HYPE</td><td>{usdValue === null ? '—' : `$${usdValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`}</td><td title={new Date(Number(claim.timestamp) * 1000).toLocaleString()}>{formatTimeAgo(claim.timestamp, claimsNow)}</td></tr>
             })}
           </tbody></table></div>
           {claimsLoading && claimRows.length === 0 && <p className="claims-message">Loading recent claims from the vault…</p>}

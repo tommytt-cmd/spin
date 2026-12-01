@@ -31,13 +31,14 @@ export function useTavernWheel(){
   if(!vault||!token){setMessage('Configure the token and reward vault to enable live spins.');return}
   setChecking(true)
   try{
-   const [pool,available,max,paused,values,account]=await Promise.all([
+   const [pool,available,max,paused,values,account,minimum,decimals]=await Promise.all([
     client.getBalance({address:vault}),client.readContract({address:vault,abi:giftVaultAbi,functionName:'availablePoolBalance'}),client.readContract({address:vault,abi:giftVaultAbi,functionName:'maxPrizeAmount'}),client.readContract({address:vault,abi:giftVaultAbi,functionName:'paused'}),Promise.all(Array.from({length:8},(_,i)=>client.readContract({address:vault,abi:giftVaultAbi,functionName:'prizeAmounts',args:[BigInt(i)]}))),
     wallet?Promise.all([client.readContract({address:token,abi:giftTokenAbi,functionName:'balanceOf',args:[wallet]}),client.readContract({address:vault,abi:giftVaultAbi,functionName:'minimumHold'}),client.readContract({address:token,abi:giftTokenAbi,functionName:'decimals'}),client.readContract({address:vault,abi:giftVaultAbi,functionName:'lastSpinAt',args:[wallet]}),client.readContract({address:vault,abi:giftVaultAbi,functionName:'hasPendingSpin',args:[wallet]}),client.getBlock({blockTag:'latest'})]):null,
+    client.readContract({address:vault,abi:giftVaultAbi,functionName:'minimumHold'}),client.readContract({address:token,abi:giftTokenAbi,functionName:'decimals'}),
    ])
    if(version!==revision.current)return
    const remaining=account?Math.max(0,Number(account[3])+600-Number(account[5].timestamp)):0
-   setPrizes(values);setSnapshot({pool,available,max,paused,balance:account?.[0]??0n,minimum:account?.[1]??0n,decimals:account?.[2]??18,endsAt:Date.now()+remaining*1000,pending:account?.[4]??false})
+   setPrizes(values);setSnapshot({pool,available,max,paused,balance:account?.[0]??0n,minimum,decimals,endsAt:Date.now()+remaining*1000,pending:account?.[4]??false})
   }catch{if(version===revision.current){setSnapshot(null);setMessage('Live data is unavailable. Refresh to try again.')}}finally{if(version===revision.current)setChecking(false)}
  },[wallet])
  useEffect(()=>{revision.current++;setSnapshot(null);void refresh();const t=setInterval(()=>void refresh(),15000);return()=>{revision.current++;clearInterval(t)}},[refresh])

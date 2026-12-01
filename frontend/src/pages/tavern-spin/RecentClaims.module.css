@@ -14,7 +14,6 @@
 .claimsSection td{font-size:14px;color:#513820}
 .claimsSection th,.claimsSection td{padding:17px 24px;border-bottom:1px solid #a2814b4d}
 .claimsSection tbody tr:nth-child(even){background:#9f772214}
-.claimsSection tbody tr:hover{background:#fff2c033}
 .claimsSection tbody tr:last-child td{border-bottom:0}
 .claimsSection td:nth-child(2){font-weight:700;color:#6a471c}
 .claimsSection a{color:#3b5c52;text-decoration:none;font-family:Georgia,serif;font-weight:700}
@@ -22,3 +21,8 @@
 .claimsSection :global(.claims-message){padding:30px 24px;margin:0;font-size:14px;line-height:1.7;color:#6e5130;font-style:italic}
 .ledgerFoot{margin:20px 0 0;text-align:center;color:#bba073;font-size:12px;font-style:italic;letter-spacing:.02em}
 @media(max-width:767px){.claimsSection{padding:36px 20px 40px}.claimsSection :global(.claims-heading){gap:12px}.claimsSection :global(.claims-caption){flex-direction:column;gap:5px;padding:16px}.claimsSection :global(.claims-card){border-width:8px}.claimsSection th,.claimsSection td{padding:15px 16px}.claimsSection button{white-space:nowrap;font-size:11px;padding:10px}.claimsSection h2{font-size:30px}.claimsSection :global(.section-kicker){font-size:9px;letter-spacing:.14em}}
+
+/* Keep the ledger on a separate paint layer from the animated tavern. */
+.claimsSection{isolation:isolate;contain:paint;background-color:#171910}
+.claimsSection :global(.claims-card){isolation:isolate;background-color:#e5ce98}
+.claimsSection :global(.claims-card),.claimsSection table,.claimsSection tr,.claimsSection th,.claimsSection td{animation:none;transition:none}

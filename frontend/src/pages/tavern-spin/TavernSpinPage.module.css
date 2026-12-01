@@ -134,3 +134,31 @@
 .helpLabel{left:50%;transform:translateX(-50%);width:76px;text-align:center}
 @media(max-width:767px){.help{left:6%}.helpLabel{left:50%;transform:translateX(-50%);width:70px}}
 
+
+/* Flow-based layout prevents wheel, forms, and HUD from overlapping. */
+.stage{width:100%;height:auto;min-height:100dvh;aspect-ratio:auto;display:flex;flex-direction:column;align-items:center;gap:20px;padding:190px 20px 36px}
+.hud{inset:16px 20px auto;height:110px;container-type:normal}
+.profile{width:90px;container-type:normal}.name{font-size:9px}
+.liveStats{width:min(60%,304px)}
+.liveBar{font-size:11px;height:26px}.liveStats small{font-size:11px;line-height:1.5;display:block;text-align:right;overflow-wrap:anywhere}
+.help{left:32px;top:128px;width:34px;font-size:24px!important}
+.back{right:22px;top:120px;font-size:44px!important}
+.wheel{position:relative;left:auto;top:auto;width:min(100%,520px);transform:none;margin:16px 0 -12px}
+.controls{position:relative;inset:auto;width:min(100%,440px);max-width:440px;transform:none;container-type:normal;padding:20px;background:linear-gradient(145deg,#3e3527ed,#172724f2);border:2px solid #a08045;border-radius:10px;font-size:14px}
+.controls::before{display:none}
+.addressLabel{font-size:12px;margin-bottom:10px}.addressInput{font-size:16px;padding:12px}
+.controls .eligibility{font-size:12px;min-height:36px;margin:12px 0;line-height:1.5}
+.buttons{display:flex;flex-direction:row;gap:12px}.controls .buttons button{width:50%;min-width:0;min-height:48px;height:auto;padding:10px 5px;font-size:11px;white-space:normal}
+.retry{min-height:44px;margin-top:12px;font-size:13px}
+.toast{position:fixed;inset:16px auto auto 50%;transform:translateX(-50%);width:min(440px,calc(100% - 32px));max-width:440px;font-size:14px;padding:16px;gap:12px;z-index:10}.toast button{font-size:26px;min-width:32px;min-height:40px}
+@media(min-width:768px) and (max-width:1099px){.stage{padding-top:180px}.wheel{width:min(70vw,520px)}.controls{padding:24px}.controls .buttons button{font-size:13px}}
+@media(min-width:1100px){
+ .stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);align-content:center;align-items:center;gap:clamp(32px,5vw,100px);padding:160px max(36px,calc((100vw - 1440px)/2)) 60px;min-height:max(760px,100dvh)}
+ .hud{inset:24px 36px auto}.profile{width:110px}
+ .help{left:48px;top:160px}.back{top:140px;right:36px}
+ .wheel{width:min(100%,680px);justify-self:center;margin:0}
+ .controls{width:100%;padding:28px;max-width:380px;justify-self:center}
+ .controls::before{display:block;margin-bottom:24px;font-size:24px}
+ .buttons{flex-direction:column}.controls .buttons button{width:100%;font-size:14px;min-height:52px}
+}
+@media(max-width:360px){.stage{padding-inline:12px}.hud{left:12px;right:12px}.profile{width:76px}.liveBar{font-size:10px}.liveStats small{font-size:10px}.controls{padding:16px}.buttons{gap:8px}.controls .buttons button{font-size:10px}}
